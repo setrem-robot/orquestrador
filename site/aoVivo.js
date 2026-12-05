@@ -146,9 +146,9 @@
     if (assinatura !== assinaturaTrajeto) {
       if (camada) mapa.removeLayer(camada);
       const caminho = pontos.map(p => [p.lat, p.lon]);
-      const linha = window.L.polyline(caminho, {color: '#039f70', weight: 4});
+      const linha = window.L.polyline(caminho, {color: '#04a0c9', weight: 4});
       const marcador = window.L.circleMarker(caminho[caminho.length - 1], {
-        radius: 7, color: '#093427', weight: 2, fillColor: '#45edb5', fillOpacity: 1,
+        radius: 7, color: '#08323d', weight: 2, fillColor: '#46ebff', fillOpacity: 1,
       });
       camada = window.L.layerGroup([linha, marcador]).addTo(mapa);
       mapa.fitBounds(linha.getBounds(), {padding: [28, 28], maxZoom: 17});

@@ -6,7 +6,7 @@ import {dirname, resolve} from 'node:path';
 import vm from 'node:vm';
 
 const site = resolve(dirname(fileURLToPath(import.meta.url)), '../site');
-const script = readFileSync(resolve(site, 'ao-vivo.js'), 'utf8');
+const script = readFileSync(resolve(site, 'aoVivo.js'), 'utf8');
 const paginas = ['index.html', 'painel/index.html', 'completo/index.html'];
 for (const pagina of paginas) {
   const html = readFileSync(resolve(site, pagina), 'utf8');
