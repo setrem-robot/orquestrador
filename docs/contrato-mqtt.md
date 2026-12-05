@@ -176,14 +176,21 @@ Cada mensagem da rota segura, já validada, republicada pelo orquestrador.
 | `robo/sistema/bateria`     | (a definir)       | sim      | `{"percentual":83,"tensao_v":12.4}` |
 | `robo/sistema/wifi`        | serviço `wifi`    | sim      | `{"conectado":true,"ssid":"MinhaRede","ip":"192.168.0.42","ts":...}` |
 | `robo/telemetria/sistema`  | serviço `telemetria` | não   | `{"temperatura_c":66.4,"cpu":{"uso_pct":8.3,"por_nucleo":[7,9,8,10],"freq_mhz":1500,"governor":"ondemand","voltagem_v":0.86},"memoria":{"uso_pct":55,"disponivel_mb":3600,"swap_total_mb":2048,"swap_usado_mb":0},"disco":{"uso_pct":42,"livre_gb":16},"throttled":{"ok":true,...},"processos":{"rodando":2,"total":210},"rede":{"eth0":{"rx_mb":1.1,"tx_mb":0.4}},"uptime_s":7200,"ts":...}` |
+| `robo/telemetria/escuta`  | RobotEye (`core/telemetriaConversa.py`) | não | `{"aceita":true,"palavras":6,"ms":413,"modelo":"vosk-pt-atlas","ts":...}` — uma por frase transcrita, **sem o texto** |
+| `robo/telemetria/ia`      | RobotEye (`core/telemetriaConversa.py`) | não | `{"modelo":"atlas-qwen-r2","origem":"pi","ate_falar_s":2.5,"resposta_s":4.0,"palavras":12,"ts":...}` — uma por resposta; `{"erro":"llm",...}` quando falha |
 | `robo/sistema/heartbeat/<servico>` | cada serviço | sim | `{"servico":"gps","status":"online","ts":...}` |
 | `robo/sistema/bridge_status` | bridge Mosquitto | sim     | `1` (conectado) / `0` (desconectado) |
 
-A **saúde do Pi** (`robo/telemetria/sistema`) é o único tipo que hoje flui de
-verdade, do serviço `telemetria` (`pi/services/telemetria/`). Ele publica
+A **saúde do Pi** (`robo/telemetria/sistema`) é o tipo que flui de verdade há
+mais tempo, do serviço `telemetria` (`pi/services/telemetria/`). Ele publica
 **direto** sob `robo/telemetria/`, sem passar pelo orquestrador: a saúde do Pi
 só existe para o histórico e não tem consumidor local, então mandá-la ao tópico
 espelhado a leva à nuvem pela bridge mesmo com o roteador fora do ar.
+
+A **conversa** (`escuta` e `ia`) segue o mesmo caminho, publicada pela cara
+(`RobotEye`, atlas_ai_v2 #43): só números e o nome do modelo, nunca o que foi
+dito. O ingestor grava pelo último segmento do tópico e a API não tem lista fixa
+de tipos, então nada mudou na nuvem para ela chegar ao app.
 
 ## Telemetria espelhada para a nuvem
 

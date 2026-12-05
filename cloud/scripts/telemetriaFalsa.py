@@ -45,6 +45,8 @@ TOPICOS = {
     "bateria": "robo/telemetria/bateria",
     "motores": "robo/telemetria/motores",
     "wifi": "robo/telemetria/wifi",
+    "escuta": "robo/telemetria/escuta",
+    "ia": "robo/telemetria/ia",
 }
 
 
@@ -133,6 +135,44 @@ def wifi(indice: int, instante: datetime) -> dict:
     }
 
 
+def escuta(indice: int, instante: datetime) -> dict:
+    """Uma frase transcrita pelo Vosk. Duas em três são conversa da sala.
+
+    Os tempos são os medidos com o `vosk-pt-atlas` no Pi (`TREINO-E-OTIMIZACAO.md`
+    no atlas_ai_v2): a frase fecha em poucas centenas de ms.
+    """
+    aceita = indice % 3 == 0
+    return {
+        "aceita": aceita,
+        "palavras": random.randint(3, 9) if aceita else random.randint(2, 14),
+        "ms": round(random.uniform(90, 420)),
+        "modelo": "vosk-pt-atlas",
+        "ts": instante.timestamp(),
+        **MARCA,
+    }
+
+
+def ia(indice: int, instante: datetime) -> dict:
+    """Uma resposta. Uma em quatro é pronta (conta, piada), sem passar no modelo.
+
+    Tempos do `atlas-qwen-r2` no Pi: começa a falar em ~2,5 s, termina em 4-9 s.
+    """
+    if indice % 4 == 0:
+        return {"modelo": "resposta pronta", "origem": "pi", "ate_falar_s": 0.4,
+                "resposta_s": round(random.uniform(1.5, 3.0), 2), "palavras": random.randint(3, 12),
+                "ts": instante.timestamp(), **MARCA}
+    ateFalar = round(random.uniform(1.7, 3.2), 2)
+    return {
+        "modelo": "atlas-qwen-r2",
+        "origem": "pi",
+        "ate_falar_s": ateFalar,
+        "resposta_s": round(ateFalar + random.uniform(2.0, 6.0), 2),
+        "palavras": random.randint(8, 30),
+        "ts": instante.timestamp(),
+        **MARCA,
+    }
+
+
 def historico(horas: float, fim: datetime | None = None):
     """Gera as horas anteriores de uma vez, para gravar direto no banco.
 
@@ -160,3 +200,10 @@ def historico(horas: float, fim: datetime | None = None):
 
     for indice, total, instante in instantes(60):
         yield instante, "wifi", TOPICOS["wifi"], wifi(indice, instante)
+
+    # Uma conversa a cada ~3 min: o robô fala com quem passa, não sem parar.
+    for indice, total, instante in instantes(60):
+        yield instante, "escuta", TOPICOS["escuta"], escuta(indice, instante)
+        if indice % 3 == 0:
+            depois = instante + timedelta(seconds=2)
+            yield depois, "ia", TOPICOS["ia"], ia(indice // 3, depois)
