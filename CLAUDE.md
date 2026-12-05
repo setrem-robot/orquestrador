@@ -78,6 +78,15 @@ com um trajeto plausível em volta do campus, bateria descarregando e comandos
 de motor coerentes com a curva. Tudo marcado com `"demo": true`, que é o que
 faz `--limpar` nunca tocar em telemetria de verdade.
 
+Para encher uma janela **do passado** sem acesso ao banco (ex.: "ontem à
+noite", para demonstrar o app), `cloud/scripts/publicarHistorico.py --host
+<broker> --env <.env com MQTT_USERNAME/MQTT_PASSWORD> --fim
+2026-12-04T23:59-03:00 --horas 5` publica no broker com o `ts` de cada instante
+— o ingestor grava por ele. `--contar` só mostra o que publicaria. O mesmo
+`--fim` existe em `semearDemonstracao.py`. O `cloud/.env` local deste PC **não
+tem** a senha do broker da VM (campos vazios): sem ela, o broker responde
+`Not authorized`.
+
 ## BLE, não Bluetooth Classic
 
 A ponte usa BLE (Nordic UART Service), não Bluetooth Classic (SPP): o app

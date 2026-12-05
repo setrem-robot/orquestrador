@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from datetime import datetime
 
 import psycopg
 
@@ -47,10 +48,10 @@ def conexao() -> psycopg.Connection:
     return psycopg.connect(conninfo, autocommit=True)
 
 
-def semear(horas: float) -> int:
+def semear(horas: float, fim: datetime | None = None) -> int:
     registros = [
         (instante, tipo, topico, json.dumps(payload))
-        for instante, tipo, topico, payload in falsa.historico(horas)
+        for instante, tipo, topico, payload in falsa.historico(horas, fim)
     ]
 
     with conexao() as conn, conn.cursor() as cur:
@@ -83,13 +84,19 @@ def main() -> None:
     parser.add_argument(
         "--limpar", action="store_true", help="apaga os dados de demonstração e sai"
     )
+    parser.add_argument(
+        "--fim",
+        type=datetime.fromisoformat,
+        default=None,
+        help="fim da janela, ISO 8601 com fuso (ex.: 2026-12-04T23:59-03:00); padrão: agora",
+    )
     argumentos = parser.parse_args()
 
     if argumentos.limpar:
         print(f"Apagados {limpar()} registros de demonstração.")
         return
 
-    quantos = semear(argumentos.horas)
+    quantos = semear(argumentos.horas, argumentos.fim)
     print(f"Gravados {quantos} registros cobrindo as últimas {argumentos.horas:g} horas.")
     print("Confira com:  curl -H 'Authorization: Bearer SEU_TOKEN' localhost:8000/v1/estado")
     print("Para remover: python3 cloud/scripts/semearDemonstracao.py --limpar")

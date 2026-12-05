@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 import random
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 #: Campus da Setrem, em Três de Maio (RS). O trajeto passeia em volta disto.
 CENTRO_LAT = -27.7708
@@ -47,6 +47,7 @@ TOPICOS = {
     "wifi": "robo/telemetria/wifi",
     "escuta": "robo/telemetria/escuta",
     "ia": "robo/telemetria/ia",
+    "sistema": "robo/telemetria/sistema",
 }
 
 
@@ -135,6 +136,27 @@ def wifi(indice: int, instante: datetime) -> dict:
     }
 
 
+def sistema(indice: int, instante: datetime) -> dict:
+    """Saúde do Pi no formato de `pi/services/telemetria` (main.py `coletar`)."""
+    t = indice / 40
+    nucleos = [round(max(0.5, 14 + 12 * math.sin(t + k) + random.uniform(0, 6)), 1) for k in range(4)]
+    uso = sum(nucleos) / 4
+    memPct = round(34 + 3 * math.sin(t / 5), 1)
+    return {
+        "ts": instante.timestamp(),
+        "temperatura_c": round(56 + 5 * math.sin(t / 3) + random.uniform(-0.8, 0.8), 1),
+        "throttled": {"hex": "0x0", "ok": True},
+        "cpu": {"uso_pct": round(uso, 1), "por_nucleo": nucleos, "freq_mhz": 2400,
+                "governor": "ondemand", "voltagem_v": 0.89},
+        "carga": {"1m": round(uso / 25, 2), "5m": round(uso / 28, 2), "15m": round(uso / 30, 2)},
+        "processos": {"rodando": 2, "total": 236},
+        "memoria": {"total_mb": 8063, "disponivel_mb": round(8063 * (1 - memPct / 100)), "uso_pct": memPct},
+        "disco": {"total_gb": 58.0, "livre_gb": 32.0, "uso_pct": 44.8},
+        "uptime_s": 3600 + indice * 30,
+        **MARCA,
+    }
+
+
 def escuta(indice: int, instante: datetime) -> dict:
     """Uma frase transcrita pelo Vosk. Duas em três são conversa da sala.
 
@@ -180,7 +202,7 @@ def historico(horas: float, fim: datetime | None = None):
     grandeza tem o próprio passo: GPS a cada 5 s é o que desenha um trajeto
     contínuo, e bateria a cada 5 s seriam milhares de linhas iguais.
     """
-    fim = fim or datetime.now(tz=timezone.utc)
+    fim = fim or datetime.now(tz=UTC)
     inicio = fim - timedelta(hours=horas)
 
     def instantes(passoS: int):
@@ -200,6 +222,9 @@ def historico(horas: float, fim: datetime | None = None):
 
     for indice, total, instante in instantes(60):
         yield instante, "wifi", TOPICOS["wifi"], wifi(indice, instante)
+
+    for indice, total, instante in instantes(30):
+        yield instante, "sistema", TOPICOS["sistema"], sistema(indice, instante)
 
     # Uma conversa a cada ~3 min: o robô fala com quem passa, não sem parar.
     for indice, total, instante in instantes(60):
