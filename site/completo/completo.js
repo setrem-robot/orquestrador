@@ -63,7 +63,7 @@
   }
 
   // ---- utilidades ------------------------------------------------------
-  const nofim = v => Number.isFinite(Number(v)) ? Number(v) : null;
+  const nofim = v => v !== null && Number.isFinite(Number(v)) ? Number(v) : null; // Number(null) daria 0
   const fixo = (v, c = 0) => nofim(v) === null ? null : Number(v).toFixed(c);
   const caminho = (obj, rota) => rota.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
   function idade(seg) {
@@ -234,7 +234,7 @@
 
     const lr = el('s-rede'); lr.replaceChildren();
     const rede = d.rede && typeof d.rede === 'object' ? d.rede : {};
-    const pares = Object.entries(rede);
+    const pares = Object.entries(rede).filter(([, v]) => v);
     if (!pares.length) texto(lr, 'li', 'sem-registro', '—');
     pares.forEach(([nome, v]) => { const li = texto(lr, 'li'); texto(li, 'span', null, nome); texto(li, 'span', 'flag', '↓ ' + v.rx_mb + ' MB · ↑ ' + v.tx_mb + ' MB'); });
     if (proc) { const li = texto(lr, 'li'); texto(li, 'span', null, 'Processos'); texto(li, 'span', 'flag', proc.rodando + ' / ' + proc.total); }

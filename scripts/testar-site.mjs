@@ -146,4 +146,14 @@ assert.equal(a.get('saude-demo').hidden, true);
 assert.equal(a.get('trajeto-demo').hidden, true);
 assert.match(a.get('estado-conexao').textContent, /Telemetria recente/);
 
+// Leitura ausente é "—", não zero; interface de rede vazia não derruba a tela.
+a.resposta.saude = {ts: agora(), dados: {
+  temperatura_c: null, cpu: {uso_pct: null, voltagem_v: null, por_nucleo: []}, memoria: null, rede: {eth0: null},
+}};
+await a.get('atualizar').events.click();
+assert.equal(a.get('s-temp').textContent, '—');
+assert.equal(a.get('s-cpu').textContent, '—');
+assert.equal(a.get('s-freq').textContent, '—');
+assert.match(a.get('estado-conexao').textContent, /Telemetria recente/);
+
 console.log('OK: referências locais, vazio, dado antigo, falha parcial, recuperação, mapa indisponível, limpeza do mapa, saúde do robô, alerta de subtensão, aba oculta, concorrência e contrato inválido.');

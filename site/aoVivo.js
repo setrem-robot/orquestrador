@@ -35,7 +35,8 @@
     return m + 'min';
   }
 
-  const num = (v, casas = 0) => Number.isFinite(Number(v)) ? Number(v).toFixed(casas) : null;
+  // `null` é "não sei": Number(null) daria 0 e a tela mostraria "0.0 °C".
+  const num = (v, casas = 0) => v !== null && Number.isFinite(Number(v)) ? Number(v).toFixed(casas) : null;
 
   function idadeItem(item) {
     const timestamp = Date.parse(item.ultima);
@@ -240,7 +241,7 @@
     });
 
     const rede = d.rede && typeof d.rede === 'object' ? d.rede : {};
-    const paresRede = Object.entries(rede);
+    const paresRede = Object.entries(rede).filter(([, v]) => v);
     el('s-rede').textContent = paresRede.length
       ? 'Rede: ' + paresRede.map(([nome, v]) => nome + ' ↓' + v.rx_mb + ' ↑' + v.tx_mb + ' MB').join(' · ')
       : 'Rede: —';
