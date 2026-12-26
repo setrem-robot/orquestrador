@@ -8,6 +8,7 @@ Os pedidos entram pelo Caddy, na mesma porta que o túnel usaria.
 
 import json
 import os
+import re
 import secrets
 import subprocess
 import time
@@ -19,6 +20,8 @@ from resultado import Resultado
 BASE = f"http://127.0.0.1:{os.environ['CADDY_PORT']}"
 COMPOSE = os.environ["HOMOLOG_COMPOSE"].split()
 TOKEN = os.environ["API_TOKEN"]
+SENHA = ("-u", os.environ["MQTT_USERNAME"], "-P", os.environ["MQTT_PASSWORD"])
+FILA = 5000  # bem acima das 1000 que o mosquitto guarda por padrão
 NUVEM, CORPO, CARA = "nuvem", "corpo+nuvem", "RobotEye+nuvem"
 r = Resultado()
 
@@ -65,6 +68,13 @@ def publicar(tipo: str, *linhas: bytes) -> None:
            entrada=b"\n".join(linhas) + b"\n")
 
 
+def sql(consulta: str) -> list[int]:
+    """Uma linha de números, direto do banco."""
+    saida = exigir("exec", "-T", "timescaledb", "psql", "-U", os.environ["PGUSER"], "-d",
+                   os.environ["PGDATABASE"], "-AtF", ",", "-c", consulta)
+    return [int(n) for n in saida.decode().strip().split(",")]
+
+
 def esperar(condicao, limite: float) -> bool:
     fim = time.time() + limite
     while time.time() < fim:
@@ -90,8 +100,13 @@ def provarEntrada() -> None:
     r.anotar(NUVEM, not abertas, "rotas do app recusam quem não tem o token", ", ".join(abertas))
     erradas = [f"{rota}={pedir('/api' + rota)[0]}" for rota in rotas if pedir("/api" + rota)[0] != 200]
     r.anotar(NUVEM, not erradas, "rotas do app respondem com o token", ", ".join(erradas))
-    anonimo = compose("exec", "-T", "pi", "mosquitto_pub", "-h", "mosquitto", "-t", "robo/x", "-m", "x")
-    r.anotar(NUVEM, anonimo.returncode != 0, "broker da nuvem recusa conexão sem senha")
+    mandar = ("exec", "-T", "pi", "mosquitto_pub", "-h", "mosquitto", "-t", "robo/x", "-m", "x")
+    comSenha = compose(*mandar, *SENHA)
+    anonimo = compose(*mandar)
+    # Recusa é o broker dizer que não autoriza; fora do ar ou nome errado não conta.
+    recusou = anonimo.returncode and re.search(rb"not authori[sz]ed", anonimo.stderr, re.I)
+    r.anotar(NUVEM, not comSenha.returncode and bool(recusou), "broker da nuvem recusa conexão sem senha",
+             "" if recusou else (anonimo.stderr or b"aceitou").decode(errors="replace").strip()[:150])
 
 
 def provarSite() -> None:
@@ -114,8 +129,10 @@ def provarConversa() -> None:
     exigir("exec", "-T", "pi", "/opt/ponte/bin/python", "/homologacao/provar_conversa.py", segredo)
     chegou = esperar(lambda: eventos("escuta") and eventos("ia"), 20)
     r.anotar(CARA, chegou, "medidas da escuta e da IA chegam à API")
-    vazou = any(segredo in pedir(f"/api/v1/eventos?tipo={t}&limite=50")[1] for t in ("escuta", "ia"))
-    r.anotar(CARA, chegou and not vazou, "o texto da conversa não chega à nuvem")
+    # No banco, e não pela API: um erro dela não pode passar por "não vazou".
+    linhas = sql(f"SELECT count(*), count(*) FILTER (WHERE payload::text LIKE '%{segredo}%') FROM telemetria")
+    r.anotar(CARA, chegou and linhas[0] > 0 and linhas[1] == 0, "o texto da conversa não chega à nuvem",
+             f"em {linhas[1]} de {linhas[0]} registros")
 
 
 def provarMensagensRuins() -> None:
@@ -134,11 +151,12 @@ def provarMensagensRuins() -> None:
 
 def provarRelogioErrado() -> None:
     publicar("relogio", json.dumps({"ts": time.time() + 365 * 86400, "marca": "futuro"}).encode())
-    esperar(lambda: "futuro" in marcas("relogio"), 15)
+    chegou = esperar(lambda: "futuro" in marcas("relogio"), 15)
     publicar("relogio", json.dumps({"ts": time.time(), "marca": "agora"}).encode())
     esperar(lambda: "agora" in marcas("relogio"), 15)
     ultimo = lerJson("/api/v1/estado")["itens"].get("relogio", {}).get("dados", {}).get("marca")
-    r.anotar(NUVEM, ultimo == "agora", "leitura com hora adiantada não esconde a de agora", f"última: {ultimo}")
+    r.anotar(NUVEM, chegou and ultimo == "agora", "leitura com hora adiantada não esconde a de agora",
+             f"última: {ultimo}" if chegou else "a adiantada nem chegou: nada foi provado")
 
 
 def provarPaginacao() -> None:
@@ -164,22 +182,44 @@ def provarBancoSoLeitura() -> None:
     r.anotar(NUVEM, b"permission denied" in escrita.stderr, "usuário da API não consegue apagar histórico")
 
 
+def esperarFilaDaBridge() -> None:
+    """Volta quando tudo o que o Pi guardou já está no broker da nuvem.
+
+    A bridge entrega em ordem: a marca publicada agora só passa depois da fila.
+    """
+    topico = "robo/telemetria/fimdafila"
+    ouvinte = subprocess.Popen(
+        [*COMPOSE, "exec", "-T", "pi", "mosquitto_sub", "-h", "mosquitto", *SENHA, "-t", topico, "-C", "1",
+         "-W", "60"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    while ouvinte.poll() is None:  # repetida, porque o ouvinte leva um instante para assinar
+        publicar("fimdafila", b"{}")
+        time.sleep(1)
+    if ouvinte.returncode:
+        raise RuntimeError("a bridge não terminou de entregar a fila em 60 s")
+
+
 def provarQuedaDaNuvem() -> None:
     lote = secrets.token_hex(4)
-    esperadas = {f"{lote}-{i}" for i in range(20)}
+    # Sem o ingestor desde antes: ele tem de achar a fila inteira ao voltar, que
+    # é a ordem que perde dado, forçada em vez de sorteada.
     exigir("stop", "ingestor", "mosquitto")
-    publicar("queda", *(json.dumps({"ts": time.time(), "marca": m}).encode() for m in sorted(esperadas)))
+    publicar("queda", *(json.dumps({"ts": time.time(), "marca": f"{lote}-{i}"}).encode() for i in range(FILA)))
     desde = str(int(time.time()))
     exigir("start", "mosquitto")
-    # A ordem que perde dado, forçada em vez de sorteada: a bridge volta (em até
-    # 30 s) e entrega a fila antes de o ingestor estar ouvindo.
     if not esperar(lambda: b"New bridge connected" in exigir("logs", "--since", desde, "mosquitto"), 45):
         raise RuntimeError("a bridge do Pi não voltou em 45 s")
-    time.sleep(2)
+    esperarFilaDaBridge()
     exigir("start", "ingestor")
-    esperar(lambda: esperadas <= set(marcas("queda")), 30)
-    chegaram = len(esperadas & set(marcas("queda")))
-    r.anotar(CORPO, chegaram == 20, "telemetria feita sem a nuvem sobe quando ela volta", f"{chegaram} de 20")
+    inicio = time.time()
+
+    def gravadas() -> list[int]:
+        return sql("SELECT count(*), count(DISTINCT payload->>'marca') FROM telemetria "
+                   f"WHERE tipo = 'queda' AND payload->>'marca' LIKE '{lote}-%'")
+
+    esperar(lambda: gravadas()[1] == FILA, 90)
+    linhas, distintas = gravadas()
+    r.anotar(CORPO, distintas == FILA, "telemetria feita sem a nuvem sobe quando ela volta",
+             f"{distintas} de {FILA} em {time.time() - inicio:.0f} s; {linhas - distintas} repetidas")
 
 
 def provarQuedaDoBanco() -> None:
@@ -191,11 +231,16 @@ def provarQuedaDoBanco() -> None:
     r.anotar(NUVEM, voltou and chegou, "banco reiniciado: API e ingestor voltam sozinhos")
 
 
-for prova in (provarEntrada, provarSite, provarTelemetriaDoCorpo, provarConversa, provarMensagensRuins,
-              provarRelogioErrado, provarPaginacao, provarGpsPublico, provarBancoSoLeitura,
-              provarQuedaDaNuvem, provarQuedaDoBanco):
-    try:
-        prova()
-    except Exception as exc:
-        r.anotar(NUVEM, False, prova.__name__, f"erro na prova: {exc!r}"[:400])
-r.sair()
+def main() -> None:
+    for prova in (provarEntrada, provarSite, provarTelemetriaDoCorpo, provarConversa, provarMensagensRuins,
+                  provarRelogioErrado, provarPaginacao, provarGpsPublico, provarBancoSoLeitura,
+                  provarQuedaDaNuvem, provarQuedaDoBanco):
+        try:
+            prova()
+        except Exception as exc:
+            r.anotar(NUVEM, False, prova.__name__, f"erro na prova: {exc!r}"[:400])
+    r.sair()
+
+
+if __name__ == "__main__":
+    main()
