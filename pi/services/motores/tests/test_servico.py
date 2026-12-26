@@ -42,6 +42,13 @@ class TestComandos(unittest.TestCase):
         servico.tick(0.05, agora=1.05)
         self.assertEqual(motores.atual, Velocidades(1.0, 1.0))
 
+    def testSemVelocidadeUsaAPadraoDoServico(self):
+        servico, motores, _ = montar()
+        servico.velocidadePadrao = 20
+        servico.receber({"acao": "frente"}, agora=1.0)
+        servico.tick(0.05, agora=1.05)
+        self.assertEqual(motores.atual, Velocidades(0.2, 0.2))
+
     def testModoContinuoChegaAosMotores(self):
         servico, motores, _ = montar()
         servico.receber({"acao": "mover", "linear": 0.5, "angular": 0.25}, agora=1.0)

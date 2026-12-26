@@ -58,7 +58,7 @@ O orquestrador aceita dois formatos (ambos convivem sem conflito):
 | `R`   | direita   |
 | `S`   | parar     |
 
-O orquestrador normaliza internamente para o formato expandido com velocidade padrão (60).
+O orquestrador manda só a ação aos motores; a velocidade é o `VELOCIDADE_PADRAO` do serviço `motores` (60).
 
 **Formato expandido** — retrocompatível, campo `tipo` decide o roteamento:
 

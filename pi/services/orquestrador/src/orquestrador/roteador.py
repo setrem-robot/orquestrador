@@ -54,7 +54,7 @@ def paraLog(valor: Any) -> str:
     return repr(valor[:20]) if isinstance(valor, str) else type(valor).__name__
 
 
-# Velocidade padrão quando o app manda uma direção sem informar intensidade.
+# Velocidade quando o formato expandido vem sem uma, ou com lixo no lugar dela.
 VELOCIDADE_PADRAO = 60
 
 # Formato compacto do app: letra única -> ação de motor.
@@ -272,7 +272,9 @@ def rotear(comando: dict[str, Any]) -> list[Publicacao]:
         if acao is None:
             logger.warning("Comando compacto desconhecido: %s", paraLog(cmd))
             return []
-        return _ROTAS["motor"].rotear({"acao": acao, "velocidade": VELOCIDADE_PADRAO})
+        # Sem velocidade: o VELOCIDADE_PADRAO do serviço motores decide. Com um
+        # 60 fixo aqui, baixar aquele valor na bancada não tinha efeito nenhum.
+        return [(topics.MOTORES_COMANDO, {"acao": acao})]
 
     tipo = comando.get("tipo")
     # `isinstance` antes do `get`: um "tipo" que veio como lista ou dicionário

@@ -81,8 +81,9 @@ class TestComandoMotor(unittest.TestCase):
 
 class TestComandoCompacto(unittest.TestCase):
     def testLetraConhecidaViraComandoDeMotor(self):
+        # Sem velocidade: quem escolhe é o VELOCIDADE_PADRAO do serviço motores.
         publicacoes = rotear({"cmd": "F"})
-        self.assertEqual(publicacoes, [(topics.MOTORES_COMANDO, {"acao": "frente", "velocidade": 60})])
+        self.assertEqual(publicacoes, [(topics.MOTORES_COMANDO, {"acao": "frente"})])
 
     def testLetraMinusculaTambemFunciona(self):
         publicacoes = rotear({"cmd": "s"})
