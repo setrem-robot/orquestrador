@@ -115,7 +115,9 @@ class Ingestor:
     def onMessage(self, client, userdata, message):
         try:
             payload = json.loads(message.payload.decode("utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        except (ValueError, RecursionError):
+            # ValueError cobre JSON e UTF-8 inválidos e inteiro gigante demais. O
+            # que escapar daqui derruba o processo: o paho não segura exceção.
             logger.warning("Mensagem ignorada (JSON inválido) em %s.", message.topic)
             return
         if not isinstance(payload, dict):
@@ -138,6 +140,10 @@ class Ingestor:
                 with self.conn.cursor() as cur:
                     cur.execute(INSERT_SQL, registro)
                 logger.info("Gravado: tipo=%s topico=%s", registro[1], registro[2])
+                return
+            except psycopg.DataError as exc:
+                # O payload é que não serve (NaN, \u0000); a conexão está boa.
+                logger.error("Mensagem recusada pelo banco em %s: %s", registro[2], exc)
                 return
             except psycopg.Error as exc:
                 logger.warning(

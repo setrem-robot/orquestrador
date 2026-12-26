@@ -1,0 +1,95 @@
+"""O ingestor sem broker e sem banco: o que ele grava, descarta e sobrevive.
+
+    cd cloud/ingestor && python -m unittest discover -s tests
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import psycopg
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import main as ingestor  # noqa: E402
+
+
+class ConexaoFalsa:
+    """Faz o papel do psycopg: anota o que gravaria, ou levanta `erro`."""
+
+    def __init__(self, erro: Exception | None = None) -> None:
+        self.erro = erro
+        self.gravados: list[tuple] = []
+        self.fechada = False
+
+    def cursor(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def execute(self, sql, registro):
+        if self.erro:
+            raise self.erro
+        self.gravados.append(registro)
+
+    def close(self):
+        self.fechada = True
+
+
+class IngestorBase(unittest.TestCase):
+    def montar(self, *conexoes: ConexaoFalsa) -> ingestor.Ingestor:
+        remendo = mock.patch.object(ingestor, "conectarBanco", side_effect=conexoes)
+        self.conectar = remendo.start()
+        self.addCleanup(remendo.stop)
+        return ingestor.Ingestor()
+
+    def receber(self, alvo: ingestor.Ingestor, payload, topico="robo/telemetria/sistema") -> None:
+        cru = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+        alvo.onMessage(None, None, SimpleNamespace(topic=topico, payload=cru))
+
+
+class TestMensagemMalformada(IngestorBase):
+    def testNenhumaDerrubaOProcesso(self):
+        # O paho não segura exceção de callback: o que escapar daqui mata o
+        # serviço, e com a mensagem retida no broker ele morre a cada reinício.
+        conexao = ConexaoFalsa()
+        alvo = self.montar(conexao)
+        for nome, cru in {
+            "não é JSON": b"{",
+            "não é UTF-8": b"\xff",
+            "não é objeto": b"[1]",
+            "inteiro de 5000 dígitos": b'{"a":' + b"9" * 5000 + b"}",
+            "aninhada demais": b'{"a":' + b"[" * 200_000 + b"]" * 200_000 + b"}",
+        }.items():
+            with self.subTest(nome):
+                self.receber(alvo, cru)
+        self.assertEqual(conexao.gravados, [])
+        self.receber(alvo, {"a": 1})
+        self.assertEqual(len(conexao.gravados), 1, "a mensagem boa seguinte é gravada")
+
+    def testPayloadQueOBancoRecusaNaoCustaAConexao(self):
+        conexao = ConexaoFalsa(erro=psycopg.errors.InvalidTextRepresentation("NaN"))
+        alvo = self.montar(conexao)
+        self.receber(alvo, b'{"a": NaN}')
+        self.assertFalse(conexao.fechada)
+        self.assertEqual(self.conectar.call_count, 1)
+
+    def testQuedaDoBancoReconectaETentaDeNovo(self):
+        caida, nova = ConexaoFalsa(erro=psycopg.OperationalError("caiu")), ConexaoFalsa()
+        alvo = self.montar(caida, nova)
+        self.receber(alvo, {"a": 1})
+        self.assertTrue(caida.fechada)
+        self.assertEqual(len(nova.gravados), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
