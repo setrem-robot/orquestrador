@@ -100,6 +100,14 @@ class TestTetoDeTempo(unittest.TestCase):
         self.assertEqual(executados, ["SELECT 1"])
 
 
+class TestConexaoMorta(unittest.TestCase):
+    def testOPoolTestaAConexaoAntesDeEntregar(self):
+        # Sem isto, o primeiro pedido depois de o Postgres reiniciar dá erro.
+        with mock.patch.object(banco, "ConnectionPool") as pool:
+            banco.Banco()
+        self.assertIs(pool.call_args.kwargs["check"], pool.check_connection)
+
+
 class TestConninfo(unittest.TestCase):
     SENHA = "tem espaço, 'aspas' e \\ barra"
 

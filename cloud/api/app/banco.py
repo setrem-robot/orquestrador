@@ -63,6 +63,9 @@ class Banco:
             max_size=POOL_MAX,
             open=False,
             kwargs={"autocommit": True},
+            # Testa a conexão antes de entregar: sem isto, o primeiro pedido
+            # depois de o Postgres reiniciar pegava uma conexão morta.
+            check=ConnectionPool.check_connection,
         )
         self.aberto = False
 
