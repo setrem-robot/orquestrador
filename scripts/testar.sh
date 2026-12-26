@@ -55,13 +55,13 @@ rodar() {
         "${imagem}" bash -c '
             set -e
             mkdir /w; cd /repo; cp -r pi cloud site scripts /w; cd /w
-            instalar() { pip install -q --root-user-action=ignore --disable-pip-version-check "$@"; }
+            instalar() { pip install -q --no-compile --root-user-action=ignore --disable-pip-version-check "$@"; }
             falhou=0
             # suite <pasta>: roda os testes dela e segue, para uma falha não
             # esconder as outras. Pasta sem testes aparece, em vez de sumir.
             suite() {
                 echo "--- $1 ---"
-                if [ -d "$1/tests" ]; then (cd "$1" && python -m pytest -q -rs tests) || falhou=1
+                if [ -d "$1/tests" ]; then (cd "$1" && timeout 300 python -m pytest -q -rs -o faulthandler_timeout=60 tests) || falhou=1
                 else echo "SEM TESTES"; fi
             }
             '"${roteiro}"'
