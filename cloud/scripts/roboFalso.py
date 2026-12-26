@@ -111,10 +111,10 @@ def main() -> int:
             aPublicar.append(("wifi", falsa.wifi(indice, agora)))
 
         for tipo, payload in aPublicar:
-            # QoS 1 e retido, como o robô de verdade publica: o `retain` é o que
-            # faz o app achar o último estado assim que se conecta, em vez de
-            # esperar a próxima mensagem chegar.
-            cliente.publish(falsa.TOPICOS[tipo], json.dumps(payload), qos=1, retain=True)
+            # Sem `retain`: o broker guardaria a última mensagem falsa e a
+            # entregaria a cada reconexão do ingestor, e a demonstração voltaria
+            # ao banco mesmo depois do `--limpar`.
+            cliente.publish(falsa.TOPICOS[tipo], json.dumps(payload), qos=1)
             publicadas += 1
 
         if indice % 20 == 0:
