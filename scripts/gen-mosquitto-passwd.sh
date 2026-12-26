@@ -3,17 +3,17 @@
 # Gera/atualiza o arquivo de senhas (passwd) do broker REMOTO.
 #
 # USO:
-#   ./scripts/gen-passwd.sh <USUARIO> <SENHA>
+#   ./scripts/gen-mosquitto-passwd.sh <USUARIO> <SENHA>
 #
 # Exemplo:
-#   ./scripts/gen-passwd.sh robo_pie 'umaSenhaForteAqui'
+#   ./scripts/gen-mosquitto-passwd.sh robo_pie 'umaSenhaForteAqui'
 #
 # O MESMO usuário/senha deve ir no bridge.conf do lado local
 # (remote_username / remote_password).
 
 set -euo pipefail
 
-USUARIO="${1:?Informe o usuario. Ex: ./scripts/gen-passwd.sh robo_pie5 senha}"
+USUARIO="${1:?Informe o usuario. Ex: ./scripts/gen-mosquitto-passwd.sh robo_pie senha}"
 SENHA="${2:?Informe a senha.}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
