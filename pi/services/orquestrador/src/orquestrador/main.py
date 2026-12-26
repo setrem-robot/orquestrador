@@ -30,7 +30,7 @@ from typing import Any
 from roboCommon import topics
 from roboCommon.mqttClient import MqttService
 
-from .roteador import rotear
+from .roteador import paraLog, rotear
 
 logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -71,7 +71,8 @@ def aoReceberComando(mqttSvc: MqttService, topico: str, comando: dict[str, Any])
         return
     for destino, payload in publicacoes:
         mqttSvc.publishJson(destino, payload, qos=1)
-        logger.info("Comando %s roteado -> %s: %s", comando.get("tipo"), destino, payload)
+        # Só a ação, nunca o payload: o de Wi-Fi leva a senha da rede.
+        logger.info("Comando roteado -> %s: %s", destino, paraLog(payload.get("acao")))
 
 
 def aoReceberTelemetria(
