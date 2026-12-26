@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from motores import main as modulo
 from motores.main import avisarSystemd
 
 
@@ -29,6 +30,31 @@ class TestAviso(unittest.TestCase):
     def testSoqueteQueSumiuNaoDerrubaOLaco(self):
         with mock.patch.dict(os.environ, NOTIFY_SOCKET="/nao/existe"):
             avisarSystemd("WATCHDOG=1")
+
+
+class TestLaco(unittest.TestCase):
+    def testAvisaOWatchdogACadaVolta(self):
+        # Sem este aviso, o systemd mata o serviço saudável a cada 3 s.
+        avisos: list[str] = []
+        voltas = 0
+
+        def dormir(_segundos: float) -> None:
+            nonlocal voltas
+            voltas += 1
+            self.assertEqual(avisos.count("WATCHDOG=1"), voltas)
+            modulo.parar = voltas == 3
+
+        with (
+            mock.patch.object(modulo, "parar", False),
+            mock.patch.object(modulo, "BACKEND", "simulado"),
+            mock.patch.object(modulo, "MqttService"),
+            mock.patch.object(modulo.signal, "signal"),
+            mock.patch.object(modulo, "avisarSystemd", avisos.append),
+            mock.patch.object(modulo.time, "sleep", dormir),
+        ):
+            modulo.main()
+
+        self.assertEqual(avisos, ["READY=1"] + ["WATCHDOG=1"] * 3)
 
 
 if __name__ == "__main__":

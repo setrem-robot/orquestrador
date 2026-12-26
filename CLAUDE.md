@@ -193,7 +193,7 @@ custavam duas mil voltas de laço por segundo. Hoje o pino STEP recebe uma onda
 quadrada do PWM (gpiozero → lgpio), a frequência **é** a quantidade de passos
 por segundo, e mudar a velocidade é escrever um número.
 
-Rodar os 71 testes (sem Pi, sem motor, sem broker):
+Rodar os 72 testes (sem Pi, sem motor, sem broker):
 
 ```bash
 cd pi/services/motores && PYTHONPATH="src:../_common/src" python -m unittest discover -s tests
