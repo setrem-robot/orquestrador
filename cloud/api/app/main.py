@@ -250,7 +250,11 @@ def serie(
 def eventos(
     tipo: str | None = None,
     limite: int | None = Query(default=None, ge=1),
-    antesDe: datetime | None = Query(default=None, description="paginação: ts da última linha"),
+    # O nome na URL é contrato com o app e o site; sem o `alias` ele viraria
+    # `antesDe`, e o FastAPI ignora calado o parâmetro que não conhece.
+    antesDe: datetime | None = Query(
+        default=None, alias="antes_de", description="paginação: ts da última linha"
+    ),
 ) -> dict:
     """As mensagens como chegaram. Feio, e é o que salva uma depuração em campo."""
     linhas = banco.consultar(*consultas.eventos(tipo, limite, antesDe))
