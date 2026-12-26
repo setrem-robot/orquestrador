@@ -12,8 +12,8 @@ Uso típico:
     from roboCommon.mqttClient import MqttService
     from roboCommon import topics
 
-    svc = MqttService(client_id="meu_servico",
-                      heartbeat_topic=topics.heartbeat("meu_servico"))
+    svc = MqttService(clientId="meu_servico",
+                      heartbeatTopic=topics.heartbeat("meu_servico"))
     svc.on(topics.COMANDO_ENTRADA, lambda topico, msg: print(msg))
     svc.start()
     ...
@@ -53,7 +53,7 @@ class MqttService:
 
         self.client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2,
-            clientId=clientId,
+            client_id=clientId,
             clean_session=True,
         )
         if username:
