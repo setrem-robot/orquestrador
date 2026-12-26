@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Instala TODOS os serviços do Pi num único virtualenv compartilhado e
+# Instala os serviços do Pi num único virtualenv compartilhado e
 # registra cada serviço no systemd (requer sudo).
 #
 # Um venv só para todos os serviços faz sentido aqui: eles compartilham a lib
@@ -10,10 +10,14 @@
 # tenta baixá-la do PyPI.
 #
 # USO (no Raspberry Pi, a partir da raiz do repo):
-#   ./pi/scripts/install.sh    instala tudo; os comandos do app chegam por BLE
-#                              anunciado pelo próprio Pi (ver `roboteye ble`).
+#   ./pi/scripts/install.sh                        instala os cinco
+#   ./pi/scripts/install.sh orquestrador motores   só esses, sem tocar no resto
 #
-# Rode novamente sempre que mudar dependências ou adicionar um serviço.
+# Rode como o usuário que vai ser dono dos serviços, sem sudo na frente: o
+# script pede sudo quando precisa.
+#
+# Rode novamente sempre que atualizar o código, mudar dependências ou adicionar
+# um serviço: os que já estavam no ar são reiniciados.
 #
 # Dependências de sistema necessárias (instale antes de rodar este script):
 #   sudo apt install python3-gpiozero python3-lgpio -y   # para o serviço motores
@@ -21,9 +25,8 @@
 set -euo pipefail
 
 case "${1:-}" in
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
-    "")        ;;
-    *)         echo "opcao desconhecida: $1 (use --help)" >&2; exit 1 ;;
+    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -*)        echo "opcao desconhecida: $1 (use --help)" >&2; exit 1 ;;
 esac
 
 # Raiz de "pi/" (uma pasta acima deste script).
@@ -46,8 +49,29 @@ declare -A SYSTEMD_SERVICES=(
     [telemetria]="robo-telemetria"
 )
 
+if [ $# -gt 0 ]; then
+    for servico in "$@"; do
+        [ -n "${SYSTEMD_SERVICES[$servico]:-}" ] || {
+            echo "serviço desconhecido: $servico (há: ${SERVICOS[*]})" >&2; exit 1
+        }
+    done
+    SERVICOS=("$@")
+fi
+
+# Dono dos serviços que não precisam de root.
+USUARIO="${SUDO_USER:-$(id -un)}"
+
+# O lgpio não tem pacote pronto no PyPI para toda versão do Python, e compilar
+# exige swig. O do apt serve; conferir agora evita parar com metade instalada.
+if [[ " ${SERVICOS[*]} " == *" motores "* ]] && ! python3 -c "import gpiozero, lgpio" 2>/dev/null; then
+    echo "faltam as bibliotecas de GPIO para o serviço motores:" >&2
+    echo "   sudo apt install python3-gpiozero python3-lgpio" >&2
+    exit 1
+fi
+
 echo ">> Criando virtualenv compartilhado em $VENV"
-python3 -m venv "$VENV"
+# --system-site-packages: é o que deixa o venv usar o lgpio instalado pelo apt.
+python3 -m venv --system-site-packages "$VENV"
 
 echo ">> Atualizando pip"
 "$VENV/bin/pip" install --upgrade pip >/dev/null
@@ -82,8 +106,8 @@ if command -v systemctl &>/dev/null && [ -d /etc/systemd/system ]; then
             continue
         fi
         dst="/etc/systemd/system/$svc.service"
-        # Substitui o caminho fixo do repo pelo caminho real detectado em tempo de install.
-        sed "s|/home/setrem/setrem-robot/pi|$PI_ROOT|g" "$src" | sudo tee "$dst" >/dev/null
+        # Troca o caminho e o usuário do modelo pelos desta máquina.
+        sed -e "s|/home/setrem/setrem-robot/pi|$PI_ROOT|g" -e "s|^User=setrem$|User=$USUARIO|" "$src" | sudo tee "$dst" >/dev/null
         echo "   Instalado: $dst"
     done
 
@@ -93,7 +117,9 @@ if command -v systemctl &>/dev/null && [ -d /etc/systemd/system ]; then
     for servico in "${SERVICOS[@]}"; do
         svc="${SYSTEMD_SERVICES[$servico]:-}"
         [ -z "$svc" ] && continue
-        sudo systemctl enable --now "$svc"
+        sudo systemctl enable "$svc"
+        # `restart` e não `--now`: quem já estava no ar precisa do código novo.
+        sudo systemctl restart "$svc"
         echo "   $svc: habilitado e iniciado."
     done
 else
