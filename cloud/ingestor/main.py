@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 
 import paho.mqtt.client as mqtt
 import psycopg
+from psycopg.conninfo import make_conninfo
 
 logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -46,12 +47,12 @@ MQTT_USERNAME = os.environ.get("MQTT_USERNAME")
 MQTT_PASSWORD = os.environ.get("MQTT_PASSWORD")
 MQTT_TOPIC = os.environ.get("MQTT_TOPIC", "robo/telemetria/#")
 
-PG_CONNINFO = (
-    f"host={os.environ.get('PGHOST', 'timescaledb')} "
-    f"port={os.environ.get('PGPORT', '5432')} "
-    f"user={os.environ.get('PGUSER', 'robo')} "
-    f"password={os.environ.get('PGPASSWORD', '')} "
-    f"dbname={os.environ.get('PGDATABASE', 'robo')}"
+PG_CONNINFO = make_conninfo(
+    host=os.environ.get("PGHOST", "timescaledb"),
+    port=os.environ.get("PGPORT", "5432"),
+    user=os.environ.get("PGUSER", "robo"),
+    password=os.environ.get("PGPASSWORD", ""),
+    dbname=os.environ.get("PGDATABASE", "robo"),
 )
 
 INSERT_SQL = (

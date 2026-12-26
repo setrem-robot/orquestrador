@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import importlib
 import json
+import os
 import sys
 import time
 import unittest
@@ -90,6 +92,16 @@ class TestMensagemMalformada(IngestorBase):
         self.receber(alvo, {"a": 1})
         self.assertTrue(caida.fechada)
         self.assertEqual(len(nova.gravados), 1)
+
+
+class TestConninfo(unittest.TestCase):
+    SENHA = "tem espaço, 'aspas' e \\ barra"
+
+    def testSenhaComEspacoEAspas(self):
+        self.addCleanup(importlib.reload, ingestor)
+        with mock.patch.dict(os.environ, {"PGPASSWORD": self.SENHA}):
+            conninfo = importlib.reload(ingestor).PG_CONNINFO
+        self.assertEqual(psycopg.conninfo.conninfo_to_dict(conninfo)["password"], self.SENHA)
 
 
 class TestHorario(IngestorBase):

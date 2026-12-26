@@ -18,6 +18,7 @@ import os
 from contextlib import contextmanager
 from typing import Any, Iterator
 
+from psycopg.conninfo import make_conninfo
 from psycopg_pool import ConnectionPool
 
 logger = logging.getLogger("api.banco")
@@ -27,32 +28,19 @@ logger = logging.getLogger("api.banco")
 #: conexão do pool enquanto o celular já desistiu.
 TIMEOUT_CONSULTA_MS = 8000
 
-CONNINFO = (
-    f"host={os.environ.get('PGHOST', 'timescaledb')} "
-    f"port={os.environ.get('PGPORT', '5432')} "
-    f"user={os.environ.get('PGUSER', 'robo')} "
-    f"password={os.environ.get('PGPASSWORD', '')} "
-    f"dbname={os.environ.get('PGDATABASE', 'robo')} "
-    # O teto de tempo entra na própria conexão, e não num `SET` por cursor.
-    #
-    # Antes era `SET LOCAL statement_timeout` dentro do cursor — e `SET LOCAL`
-    # vale até o fim da transação corrente. Com `autocommit=True` cada comando
-    # é a sua própria transação, então aquele `SET LOCAL` acabava no instante
-    # em que era executado: o teto **nunca valeu para a consulta seguinte**.
-    # Uma pergunta cara podia prender uma das quatro conexões do pool para
-    # sempre, que é exatamente o que este número existe para impedir.
-    #
-    # Aqui ele é um parâmetro de arranque da sessão: vale para toda conexão
-    # que o pool abrir, inclusive as que ele reabre sozinho depois de o
-    # Postgres reiniciar.
-    #
-    # As aspas em volta do valor não são enfeite. Uma conninfo é quebrada em
-    # espaços, e o valor deste campo — `-c statement_timeout=8000` — TEM um
-    # espaço no meio. Sem aspas, o libpq lia `options=-c` e depois
-    # `statement_timeout=8000` como um segundo campo, que não existe, e recusava
-    # a conexão inteira com `invalid connection option "statement_timeout"`. A
-    # API subia e respondia 503 em toda rota, porque nenhuma conexão abria.
-    f"options='-c statement_timeout={TIMEOUT_CONSULTA_MS}'"
+# `make_conninfo` e não texto colado à mão: ele põe as aspas e os escapes, então
+# senha com espaço ou aspas funciona, e o espaço de `-c statement_timeout` também.
+#
+# O teto de tempo entra na própria conexão, e não num `SET LOCAL` por cursor: com
+# `autocommit=True` cada comando é a sua transação, e o `SET LOCAL` acabava antes
+# da consulta seguinte. Aqui ele vale para toda conexão que o pool abrir.
+CONNINFO = make_conninfo(
+    host=os.environ.get("PGHOST", "timescaledb"),
+    port=os.environ.get("PGPORT", "5432"),
+    user=os.environ.get("PGUSER", "robo"),
+    password=os.environ.get("PGPASSWORD", ""),
+    dbname=os.environ.get("PGDATABASE", "robo"),
+    options=f"-c statement_timeout={TIMEOUT_CONSULTA_MS}",
 )
 
 #: Quantas conexões manter. Quatro cobre com folga um punhado de celulares e a
