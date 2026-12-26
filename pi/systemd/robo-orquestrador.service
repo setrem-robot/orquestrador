@@ -8,9 +8,8 @@
 
 [Unit]
 Description=Robo PIE V - Orquestrador (roteamento de comandos e telemetria)
-# Sobe depois da rede e do broker local em container.
-After=network-online.target docker.service
-Wants=network-online.target
+# Não espera a rede: o broker é local, e o robô precisa andar sem Wi-Fi.
+After=mosquitto.service docker.service
 
 [Service]
 Type=simple

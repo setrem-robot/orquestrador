@@ -32,6 +32,7 @@ from __future__ import annotations
 import logging
 import os
 import signal
+import socket
 import threading
 import time
 from typing import Any
@@ -93,6 +94,20 @@ def tratarSinal(signum, frame) -> None:
     global parar
     logger.info("Sinal %s recebido; encerrando com elegância...", signum)
     parar = True
+
+
+def avisarSystemd(estado: str) -> None:
+    """Fala com o systemd (`READY=1`, `WATCHDOG=1`). Fora dele, não faz nada."""
+    caminho = os.environ.get("NOTIFY_SOCKET")
+    if not caminho:
+        return
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.setblocking(False)
+            # "@" no começo é a notação do systemd para soquete abstrato.
+            s.sendto(estado.encode(), "\0" + caminho[1:] if caminho[0] == "@" else caminho)
+    except OSError as exc:
+        logger.debug("systemd não recebeu %s: %s", estado, exc)
 
 
 def recente(origem: Any, agora: float) -> bool:
@@ -283,11 +298,13 @@ def main() -> None:
 
     proximoHeartbeat = 0.0
     anterior = time.monotonic()
+    avisarSystemd("READY=1")
     try:
         while not parar:
             agora = time.monotonic()
             servico.tick(agora - anterior, agora)
             anterior = agora
+            avisarSystemd("WATCHDOG=1")
 
             if agora >= proximoHeartbeat:
                 mqttSvc.publishJson(
