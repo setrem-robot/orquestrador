@@ -81,5 +81,29 @@ class TestDemonstracaoVemMarcada(RotasBase):
         self.assertEqual([t["demo"] for t in tipos], [True, False])
 
 
+class TestCotas(RotasBase):
+    def setUp(self) -> None:
+        super().setUp()
+        for limitador in (main.limitador, main.limitadorApp):
+            limitador.batidas.clear()
+            self.addCleanup(limitador.batidas.clear)
+        self.comBanco(lambda *_: [])
+
+    def pedir(self, rota, vezes, cabecalhos=None):
+        return [self.cliente.get(rota, headers=cabecalhos).status_code for _ in range(vezes)]
+
+    def testPaineisDaMesmaRedeNaoCalamOApp(self):
+        publicas = self.pedir("/v1/publico/trajeto", 121)
+        self.assertEqual((publicas.count(200), publicas[-1]), (120, 429))
+        self.assertEqual(self.pedir("/v1/estado", 1, COM_TOKEN), [200])
+
+    def testOAppTambemTemTeto(self):
+        self.assertEqual(self.pedir("/v1/estado", 121, COM_TOKEN)[-1], 429)
+
+    def testAdivinharTokenGastaACotaPublica(self):
+        errado = {"Authorization": "Bearer chute"}
+        self.assertEqual(self.pedir("/v1/estado", 121, errado)[-2:], [401, 429])
+
+
 if __name__ == "__main__":
     unittest.main()

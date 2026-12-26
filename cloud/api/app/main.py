@@ -49,6 +49,10 @@ banco = Banco()
 #: apertado o bastante para uma aba esquecida não derrubar a VM.
 limitador = seguranca.Limitador(teto=120, janelaS=60.0)
 
+#: Cota à parte para quem tem token. Na rede do campus todos saem pelo mesmo IP,
+#: e com uma cota só vinte painéis públicos abertos calavam o app.
+limitadorApp = seguranca.Limitador(teto=120, janelaS=60.0)
+
 #: A resposta do resumo público, guardada por alguns segundos. Ver
 #: `resumo_publico` e `seguranca.CACHE_RESUMO_S`.
 cacheResumo = seguranca.CacheCurto(seguranca.CACHE_RESUMO_S)
@@ -141,9 +145,12 @@ def cliente(request: Request) -> str:
 async def exigeToken(
     request: Request, authorization: str | None = Header(default=None)
 ) -> None:
-    if not limitador.permitir(cliente(request)):
+    valido = seguranca.tokenConfere(authorization)
+    # Token errado gasta a cota pública: tentar adivinhar não ganha cota extra.
+    cota = limitadorApp if valido else limitador
+    if not cota.permitir(cliente(request)):
         raise HTTPException(status_code=429, detail="requisições demais; tente em um minuto")
-    if not seguranca.tokenConfere(authorization):
+    if not valido:
         raise HTTPException(status_code=401, detail="token ausente ou inválido")
 
 
