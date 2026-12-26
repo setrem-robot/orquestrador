@@ -23,6 +23,9 @@ TROCAS = {
     # DEBUG é o que faz o acionamento simulado anotar cada velocidade aplicada.
     "robo-motores": {"MOTORES_BACKEND": "simulado", "LOG_LEVEL": "DEBUG"},
     "robo-telemetria": {"TELEMETRIA_INTERVALO_S": "2"},
+    # Sem nmcli e sem serial: provam que sobem e aguentam a falta, e só isso.
+    "robo-wifi": {},
+    "robo-gps": {},
 }
 
 

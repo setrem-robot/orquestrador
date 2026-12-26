@@ -86,6 +86,18 @@ def quieto(motor: Motor, desde: float, duracao: float) -> bool:
     return not motor.andando and not motor.movimentosDesde(desde)
 
 
+def quedas(unidade: str) -> int:
+    arquivo = LOGS / f"{unidade}.quedas"
+    return len(arquivo.read_text().splitlines()) if arquivo.exists() else 0
+
+
+def conferirQuedas() -> None:
+    """Depois das provas: quem caiu no meio e voltou passaria despercebido."""
+    for unidade in TROCAS:
+        caiu = quedas(unidade)
+        r.anotar(CORPO, not caiu, f"{unidade} não caiu durante as provas", f"{caiu} quedas" if caiu else "")
+
+
 def conferirServicos() -> bool:
     """Vivo é ter batimento NOVO com `ts`, e não o 'online' retido de antes."""
     vivos: dict[str, float] = {}
@@ -100,17 +112,20 @@ def conferirServicos() -> bool:
     ouvinte.connect("127.0.0.1")
     ouvinte.subscribe("robo/sistema/heartbeat/#")
     ouvinte.loop_start()
-    nomes = {u: u.removeprefix("robo-") for u in TROCAS}
+    # O gps só dá sinal de vida depois de abrir a serial, que aqui não existe.
+    nomes = {u: u.removeprefix("robo-") for u in TROCAS if u != "robo-gps"}
     esperar(lambda: set(nomes.values()) <= set(vivos), 30)
     ouvinte.loop_stop()
     for unidade, nome in nomes.items():
-        quedas = LOGS / f"{unidade}.quedas"
-        caiu = len(quedas.read_text().splitlines()) if quedas.exists() else 0
+        caiu = quedas(unidade)
         detalhe = ""
         if nome not in vivos or caiu:
             linhas = (LOGS / f"{unidade}.log").read_text().strip().splitlines()
             detalhe = f"{caiu} quedas; última linha: {linhas[-1] if linhas else 'sem log'}"
         r.anotar(CORPO, nome in vivos and not caiu, f"serviço {nome} no ar", detalhe)
+    log = LOGS / "robo-gps.log"
+    procura = esperar(lambda: log.exists() and "Não consegui abrir" in log.read_text(errors="replace"), 10)
+    r.anotar(CORPO, procura is not None and not quedas("robo-gps"), "serviço gps sobe e insiste sem a serial")
     return {"orquestrador", "motores"} <= set(vivos)
 
 
@@ -132,17 +147,23 @@ def provarMovimento(ponte: PonteBLE, motor: Motor) -> None:
     r.anotar(CORPO, quieto(motor, pediu + PARADA_MAX_S, 3), "depois do STOP nada volta a andar em 3 s")
 
     # A corrida do STOP: rajadas de movimento com a parada colada atrás.
-    voltou = 0
+    # Metade com o motor já andando; na outra a parada vai junto com a rajada, e
+    # aí ele pode nem chegar a sair do lugar.
+    voltou = andou = 0
     for i in range(40):
+        inicio = time.time()
         for _ in range(3):
-            escrever(ponte, {"cmd": "FBLR"[i % 4]})
+            escrever(ponte, {"cmd": "FBLR"[i // 2 % 4]})
         if i % 2:
+            esperar(lambda: motor.movimentosDesde(inicio), 1)
             time.sleep(0.02 * (i % 7))
+            andou += bool(motor.movimentosDesde(inicio)) and motor.andando
         pediu = time.time()
         escrever(ponte, {"cmd": "S"})
         esperar(lambda: not motor.andando, 1)
         voltou += not quieto(motor, pediu + PARADA_MAX_S, 0.5)
-    r.anotar(CORPO, voltou == 0, "STOP colado em rajada de movimento", f"{voltou} de 40 voltaram a andar")
+    r.anotar(CORPO, voltou == 0 and andou == 20, "STOP colado em rajada de movimento",
+             f"{voltou} de 40 voltaram a andar; andava antes do STOP em {andou} de 20")
 
 
 def provarSilencio(ponte: PonteBLE, motor: Motor) -> None:
@@ -201,6 +222,7 @@ def main() -> None:
             time.sleep(0.5)
         except Exception as exc:
             r.anotar(CORPO, False, prova.__name__, f"erro na prova: {exc!r}")
+    conferirQuedas()
     r.sair()
 
 
