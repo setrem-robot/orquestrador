@@ -148,6 +148,15 @@ class TestSaudeSistema(unittest.TestCase):
         self.assertIn("LIMIT 1", sql)
 
 
+class TestPayloadTorto(unittest.TestCase):
+    """O payload é JSON livre: um valor inesperado não pode derrubar a consulta."""
+
+    def testNadaDoPayloadEConvertidoSemConferir(self):
+        self.assertNotIn("::boolean", consultas.trajeto(None, None, None)[0])
+        sql, _ = consultas.serie("motores", "acao", None, None, "1h")
+        self.assertIn("payload->>'acao' ~ '^-?[0-9]+", sql)
+
+
 class TestRelogioAdiantado(unittest.TestCase):
     def testOUltimoNuncaVemDoFuturo(self):
         for consulta in (consultas.estadoAtual, consultas.saudeSistema, consultas.resumo):

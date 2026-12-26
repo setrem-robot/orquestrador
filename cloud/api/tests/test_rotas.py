@@ -6,6 +6,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
+import psycopg
 from fastapi.testclient import TestClient
 
 from app import main, seguranca
@@ -103,6 +104,35 @@ class TestCotas(RotasBase):
     def testAdivinharTokenGastaACotaPublica(self):
         errado = {"Authorization": "Bearer chute"}
         self.assertEqual(self.pedir("/v1/estado", 121, errado)[-2:], [401, 429])
+
+
+class TestErrosComCodigoCerto(RotasBase):
+    def falhar(self, erro):
+        def consultar(*_):
+            raise erro
+
+        self.comBanco(consultar)
+
+    def testBancoForaE503(self):
+        self.falhar(psycopg.OperationalError("couldn't get a connection"))
+        r = self.cliente.get("/v1/estado", headers=COM_TOKEN)
+        self.assertEqual(r.status_code, 503)
+        self.assertNotIn("connection", r.text, "o motivo fica no log, não na resposta")
+        self.assertEqual(r.headers.get("X-Content-Type-Options"), "nosniff")
+
+    def testValorQueOBancoRecusaE400(self):
+        self.falhar(psycopg.DataError("NUL"))
+        r = self.cliente.get("/v1/eventos?tipo=%00", headers=COM_TOKEN)
+        self.assertEqual(r.status_code, 400)
+
+    def testTokenComAcentoE401(self):
+        r = self.cliente.get("/v1/estado", headers={"Authorization": b"Bearer \xe9"})
+        self.assertEqual(r.status_code, 401)
+
+    def testDataSemFusoValeComoUtc(self):
+        self.comBanco(lambda *_: [])
+        r = self.cliente.get("/v1/trajeto?desde=2026-12-01T00:00:00", headers=COM_TOKEN)
+        self.assertEqual(r.status_code, 200)
 
 
 if __name__ == "__main__":

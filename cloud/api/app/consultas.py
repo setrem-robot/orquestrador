@@ -52,6 +52,13 @@ def agora() -> datetime:
     return datetime.now(tz=timezone.utc)
 
 
+def comFuso(momento: datetime | None) -> datetime | None:
+    """Data sem fuso vale como UTC; comparar uma com fuso e outra sem dá erro."""
+    if momento is not None and momento.tzinfo is None:
+        return momento.replace(tzinfo=timezone.utc)
+    return momento
+
+
 def janela(
     desde: datetime | None, ate: datetime | None
 ) -> tuple[datetime, datetime]:
@@ -61,8 +68,8 @@ def janela(
     app mandou o fim antes do início — é endireitada em vez de recusada: o
     resultado é o que a pessoa queria ver de qualquer jeito.
     """
-    fim = ate or agora()
-    inicio = desde or (fim - JANELA_PADRAO)
+    fim = comFuso(ate) or agora()
+    inicio = comFuso(desde) or (fim - JANELA_PADRAO)
     if inicio > fim:
         inicio, fim = fim, inicio
     if fim - inicio > MAX_JANELA:
@@ -125,7 +132,7 @@ def trajeto(
             FROM telemetria
             WHERE tipo = 'gps'
               AND ts BETWEEN %s AND %s
-              AND (payload->>'fix')::boolean IS TRUE
+              AND payload->>'fix' = 'true'
             ORDER BY ts DESC
             LIMIT %s
         ) recentes
@@ -158,6 +165,8 @@ def serie(
     inicio, fim = janela(desde, ate)
     passo = INTERVALOS[intervalo]
     valorSql, existeSql = expressaoCampo(campo)
+    # Texto ou booleano no campo fica de fora, em vez de derrubar o gráfico todo.
+    numericoSql = f"{valorSql} ~ '^-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?$'"
     sql = f"""
         SELECT time_bucket('{passo}', ts) AS instante,
                avg(({valorSql})::double precision) AS valor,
@@ -166,6 +175,7 @@ def serie(
         WHERE tipo = %s
           AND ts BETWEEN %s AND %s
           AND {existeSql}
+          AND {numericoSql}
         GROUP BY instante
         ORDER BY instante ASC
     """
@@ -235,7 +245,7 @@ def eventos(
         parametros.append(tipo)
     if antesDe is not None:
         condicoes.append("ts < %s")
-        parametros.append(antesDe)
+        parametros.append(comFuso(antesDe))
 
     parametros.append(quantos)
     sql = f"""

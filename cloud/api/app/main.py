@@ -25,11 +25,13 @@ Configuração por variáveis de ambiente:
 from __future__ import annotations
 
 import logging
+import math
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
 
+import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -106,6 +108,21 @@ async def cabecalhosDeSeguranca(request: Request, callNext):
     for chave, valor in _CABECALHOS_SEGURANCA.items():
         resposta.headers.setdefault(chave, valor)
     return resposta
+
+
+@app.exception_handler(psycopg.OperationalError)
+def bancoIndisponivel(_: Request, exc: psycopg.OperationalError) -> JSONResponse:
+    """Banco fora, pool esgotado ou consulta cortada pelo teto de tempo."""
+    logger.warning("consulta falhou: %s", exc)
+    return JSONResponse({"detail": "banco indisponível; tente em instantes"}, status_code=503)
+
+
+@app.exception_handler(psycopg.DataError)
+def pedidoInvalido(_: Request, exc: psycopg.DataError) -> JSONResponse:
+    """O banco recusou um valor que veio na URL (um NUL no meio, por exemplo)."""
+    logger.warning("valor recusado pelo banco: %s", exc)
+    return JSONResponse({"detail": "parâmetro inválido"}, status_code=400)
+
 
 origens = [o.strip() for o in os.environ.get("CORS_ORIGENS", "").split(",") if o.strip()]
 if origens:
@@ -379,6 +396,7 @@ def montarPonto(ts: datetime, payload: dict) -> dict:
 def numero(valor: Any) -> float | None:
     """Converte com tolerância: o payload é JSON livre e pode trazer texto."""
     try:
-        return float(valor)
-    except (TypeError, ValueError):
+        convertido = float(valor)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return convertido if math.isfinite(convertido) else None

@@ -101,7 +101,8 @@ def tokenConfere(cabecalho: str | None) -> bool:
         return False
     if not cabecalho or not cabecalho.startswith("Bearer "):
         return False
-    return hmac.compare_digest(cabecalho[7:].strip(), TOKEN)
+    # Em bytes: com `str` o `compare_digest` levanta TypeError se houver acento.
+    return hmac.compare_digest(cabecalho[7:].strip().encode(), TOKEN.encode())
 
 
 def arredondarCoordenada(valor: float | None) -> float | None:
