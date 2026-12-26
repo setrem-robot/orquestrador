@@ -53,8 +53,11 @@ cria a hypertable `telemetria`. O ingestor espera o banco ficar saudável
 
 ### Atualizar uma VM que já roda
 
-O `mosquitto.conf` só é lido quando o broker sobe, e o `up -d` não percebe que o
-arquivo mudou: é preciso **recriar o broker**. O código do ingestor vai dentro da
+Antes de tudo, **traga o código novo** para a VM (`git pull` na raiz do
+repositório): sem isso, os comandos abaixo só sobem de novo a versão antiga.
+
+O `up -d` não percebe que o `mosquitto.conf` mudou, e o contêiner no ar pode
+continuar vendo o arquivo antigo: é preciso **recriar o broker**. O código do ingestor vai dentro da
 imagem: é preciso **reconstruí-la**. Nesta ordem, para a sessão persistente do
 ingestor já existir quando a bridge do Pi voltar a entregar a fila:
 
@@ -63,7 +66,11 @@ cd cloud
 docker compose up -d --build --no-deps ingestor
 docker compose logs --tail 20 ingestor          # espere "assinando robo/telemetria/#"
 docker compose up -d --force-recreate --no-deps mosquitto
+free -m                                         # memória livre na VM
 ```
+
+Com a fila cheia, o broker pode chegar a uns 80 MB de memória (estimativa).
+Confira na coluna `available` do `free -m` se a VM tem essa folga.
 
 ## 4. Verificação
 
@@ -133,7 +140,7 @@ acontece. O caminho inteiro foi montado para sobreviver a uma queda:
 O tamanho dessa fila é a única coisa que precisa de decisão, e o padrão do
 Mosquitto não serve: 1000 mensagens são cerca de **dezessete minutos** de queda
 no ritmo atual (~2 msg/s somando GPS, motores, bateria e Wi-Fi). Passando disso,
-o Mosquitto descarta as mais antigas em silêncio — e o buraco só aparece
+o Mosquitto descarta as mensagens novas em silêncio — e o buraco só aparece
 semanas depois, na consulta. Por isso `pi/mosquitto/config/mosquitto.conf` sobe
 o limite para 100 mil mensagens (~14 horas) com teto de 32 MiB, que é o que
 protege o cartão SD. O broker da nuvem usa os mesmos dois limites, para guardar
