@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib
 import os
 import unittest
+from unittest import mock
 
 
 def recarregar(**ambiente):
@@ -95,6 +96,8 @@ class TestLimitador(unittest.TestCase):
 
 class TestLimitadorComMuitosIps(unittest.TestCase):
     def testALimpezaNaoRodaACadaPedido(self):
+        from app.seguranca import Limitador
+
         limitador = Limitador(teto=10, janelaS=60.0)
         with mock.patch.object(limitador, "esquecerOciosos") as limpar:
             for i in range(5100):
