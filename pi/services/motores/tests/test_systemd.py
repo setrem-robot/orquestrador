@@ -18,6 +18,7 @@ class TestAviso(unittest.TestCase):
             caminho = os.path.join(pasta, "notify")
             with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as ouvinte:
                 ouvinte.bind(caminho)
+                ouvinte.settimeout(2)
                 with mock.patch.dict(os.environ, NOTIFY_SOCKET=caminho):
                     avisarSystemd("WATCHDOG=1")
                 self.assertEqual(ouvinte.recv(64), b"WATCHDOG=1")
