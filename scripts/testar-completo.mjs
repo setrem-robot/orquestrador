@@ -51,9 +51,10 @@ function respostas(agora) {
   };
 }
 
-function ambiente({tokenInicial = '', status = 200} = {}) {
+function ambiente({tokenInicial = '', status = 200, ajustar = () => {}} = {}) {
   const agora = Date.now();
   const dados = respostas(agora);
+  ajustar(dados.estado.itens, agora);
   const elementos = new Map();
   const get = id => { if (!elementos.has(id)) elementos.set(id, new Elemento()); return elementos.get(id); };
   const armazem = () => { const m = new Map(); return {getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k)}; };
@@ -145,6 +146,21 @@ const espera = () => new Promise(r => setTimeout(r, 0));
   assert.equal(a.get('pi-demo').hidden, true, 'saúde real sem rótulo');
   const html = readFileSync(resolve(site, 'completo/index.html'), 'utf8');
   for (const [, id] of script.matchAll(/\bel\('([^']+)'\)/g)) assert.ok(html.includes(`id="${id}"`), `falta #${id} na página`);
+}
+
+// 6) Só leitura real conta como robô vivo no topo; a idade mostrada é a dela.
+{
+  const topo = async ajustar => {
+    const a = ambiente({tokenInicial: 'ja-tinha', ajustar});
+    await espera(); await espera();
+    return a.get('estado-conexao');
+  };
+  const tudoDemo = await topo(itens => { itens.sistema.dados.demo = true; });
+  assert.match(tudoDemo.className, /parado/, 'demonstração não conta como robô vivo');
+  assert.match(tudoDemo.textContent, /demonstração/);
+  const misto = await topo((itens, agora) => { itens.sistema.ts = iso(agora - 60000); });
+  assert.match(misto.className, /vivo/);
+  assert.match(misto.textContent, /telemetria há 1 min/, 'idade da leitura real, não da demonstração');
 }
 
 console.log('OK: portão sem token, entrada, sessão persistida, gráficos montados, log e corte por 401.');

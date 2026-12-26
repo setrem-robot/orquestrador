@@ -195,8 +195,11 @@
     cont.append(tileVital({rotulo: 'Bateria', valor: fixo(pct, 0) ?? '—', unidade: '%', estado: pct == null ? 'neutro' : pct < 15 ? 'critico' : pct < 30 ? 'atencao' : 'bom', spark: serie(evBat, 'percentual'), demo: !!bat.demo, nota: fixo(bat.tensao_v, 2) !== null ? fixo(bat.tensao_v, 2) + ' V' : null}));
     cont.append(tileVital({demo: !!d.demo, rotulo: 'Ligado', valor: tempoLigado(d.uptime_s), estado: 'neutro', nota: cpu.governor || null}));
 
-    const ids = Object.values(itens).map(idadeDe).filter(Number.isFinite);
-    const novo = ids.length ? Math.min(...ids) : NaN;
+    const maisNova = lista => { const ids = lista.map(idadeDe).filter(Number.isFinite); return ids.length ? Math.min(...ids) : NaN; };
+    const todos = Object.values(itens);
+    const real = maisNova(todos.filter(i => !(i && i.dados && i.dados.demo)));
+    if (!(real < 120) && maisNova(todos) < 120) { estadoConexao('parado', 'só demonstração'); return; }
+    const novo = Number.isFinite(real) ? real : maisNova(todos);
     estadoConexao(Number.isFinite(novo) && novo < 120 ? 'vivo' : 'parado', Number.isFinite(novo) ? 'telemetria ' + idade(novo) : 'sem horário');
   }
 
