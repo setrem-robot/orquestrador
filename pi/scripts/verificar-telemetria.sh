@@ -46,7 +46,7 @@ GUARDADAS="$(ler '$SYS/broker/messages/stored')"
 if [[ -n "${GUARDADAS}" ]]; then
     echo "  na fila:   ${GUARDADAS} mensagens guardadas no broker local"
     # O teto está em mosquitto.conf. Passar dele não dá erro: o Mosquitto
-    # descarta as mais antigas em silêncio, e o buraco só aparece no banco.
+    # descarta as novas em silêncio, e o buraco só aparece no banco.
     if (( ${GUARDADAS%%.*} > 90000 )); then
         echo "             ^ perto do teto de 100000: aumente max_queued_messages"
         echo "               ou verifique por que a bridge não sobe há tanto tempo"
