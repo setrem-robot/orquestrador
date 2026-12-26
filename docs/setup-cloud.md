@@ -51,6 +51,20 @@ Na primeira subida o TimescaleDB executa `timescaledb/init/01_schema.sql`, que
 cria a hypertable `telemetria`. O ingestor espera o banco ficar saudável
 (`depends_on` + healthcheck) antes de começar a gravar.
 
+### Atualizar uma VM que já roda
+
+O `mosquitto.conf` só é lido quando o broker sobe, e o `up -d` não percebe que o
+arquivo mudou: é preciso **recriar o broker**. O código do ingestor vai dentro da
+imagem: é preciso **reconstruí-la**. Nesta ordem, para a sessão persistente do
+ingestor já existir quando a bridge do Pi voltar a entregar a fila:
+
+```bash
+cd cloud
+docker compose up -d --build --no-deps ingestor
+docker compose logs --tail 20 ingestor          # espere "assinando robo/telemetria/#"
+docker compose up -d --force-recreate --no-deps mosquitto
+```
+
 ## 4. Verificação
 
 Publique uma telemetria de teste no broker remoto e confira no banco:
@@ -122,7 +136,8 @@ no ritmo atual (~2 msg/s somando GPS, motores, bateria e Wi-Fi). Passando disso,
 o Mosquitto descarta as mais antigas em silêncio — e o buraco só aparece
 semanas depois, na consulta. Por isso `pi/mosquitto/config/mosquitto.conf` sobe
 o limite para 100 mil mensagens (~14 horas) com teto de 32 MiB, que é o que
-protege o cartão SD.
+protege o cartão SD. O broker da nuvem usa os mesmos dois limites, para guardar
+essa fila inteira enquanto o ingestor não volta.
 
 Para ver de que lado está o problema, no Pi:
 
