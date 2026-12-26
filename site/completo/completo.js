@@ -12,7 +12,7 @@
   const CHAVE = 'atlas_token';
   const HIST = 500; // eventos por tipo (teto da API)
   const SVGNS = 'http://www.w3.org/2000/svg';
-  const CORES = ['#04c9fd', '#7bb8ff', '#ffcf6b', '#ff9f9f', '#c9a3ff', '#8bd3c7'];
+  const CORES = ['#04c9fd', '#ffcf6b', '#c9a3ff', '#ff9f9f', '#8bd3c7', '#7bb8ff'];
 
   const el = id => document.getElementById(id);
   const NOMES = {sistema: 'Saúde do Pi', gps: 'GPS', motores: 'Motores', bateria: 'Bateria', wifi: 'Wi-Fi'};
