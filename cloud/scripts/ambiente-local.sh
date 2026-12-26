@@ -19,6 +19,13 @@ set -euo pipefail
 CLOUD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${CLOUD_DIR}"
 
+# A API não publica porta: a entrada é o Caddy, que atende por ela em `/api`.
+porta_api() {
+    local porta
+    porta="$(grep -E '^CADDY_PORT=' .env 2>/dev/null | cut -d= -f2- || true)"
+    echo "${porta:-8088}"
+}
+
 # Preenchido por `exigir_docker`: vazio no caso normal, "sudo" logo depois da
 # instalação, enquanto a sessão ainda não entrou no grupo docker.
 DOCKER_SUDO=""
@@ -126,13 +133,13 @@ mostrar_endereco() {
     echo "${BOLD}Para configurar no app (Dados do robô → engrenagem):${RESET}"
     echo
     if [[ "${ESPELHADO}" == true ]]; then
-        echo "    Endereço:  http://${IP_LOCAL}:8000"
+        echo "    Endereço:  http://${IP_LOCAL}:$(porta_api)/api"
         echo "    Token:     ${TOKEN}"
         echo
         info "o celular precisa estar no mesmo Wi-Fi que esta máquina"
         conferir_firewall_wsl
     else
-        echo "    Endereço:  http://${IP_LOCAL}:8000     ${BOLD}(só de dentro do WSL)${RESET}"
+        echo "    Endereço:  http://${IP_LOCAL}:$(porta_api)/api     ${BOLD}(só de dentro do WSL)${RESET}"
         echo "    Token:     ${TOKEN}"
         echo
         falha "este IP é da rede interna do WSL: o celular NÃO alcança."
@@ -224,11 +231,12 @@ info "a primeira vez baixa as imagens e compila a API — pode levar alguns minu
 
 # --- 3. esperar a API ficar de pé -------------------------------------------
 passo "[3/5] Esperando a API responder"
+API="http://127.0.0.1:$(porta_api)/api"
 API_OK=false
 for tentativa in $(seq 1 60); do
     # `--fail` faz o curl devolver erro em 5xx: a API responde 503 enquanto o
     # banco não aceita conexão, e é justamente isso que estamos esperando passar.
-    if curl -fsS http://127.0.0.1:8000/saude >/dev/null 2>&1; then
+    if curl -fsS "${API}/saude" >/dev/null 2>&1; then
         API_OK=true
         break
     fi
@@ -246,7 +254,7 @@ ok "API no ar"
 # --- 4. conferir cada peça --------------------------------------------------
 passo "[4/5] Conferindo as peças"
 
-SAUDE="$(curl -fsS http://127.0.0.1:8000/saude)"
+SAUDE="$(curl -fsS "${API}/saude")"
 echo "${SAUDE}" | grep -q '"banco":true' && ok "banco respondendo" \
     || { falha "a API está de pé mas não fala com o banco: ${SAUDE}"; exit 1; }
 echo "${SAUDE}" | grep -q '"token_configurado":true' && ok "token configurado" \
@@ -254,7 +262,7 @@ echo "${SAUDE}" | grep -q '"token_configurado":true' && ok "token configurado" \
 
 TOKEN="$(grep -E '^API_TOKEN=' .env | cut -d= -f2-)"
 CODIGO="$(curl -s -o /dev/null -w '%{http_code}' \
-    -H "Authorization: Bearer ${TOKEN}" http://127.0.0.1:8000/v1/estado)"
+    -H "Authorization: Bearer ${TOKEN}" "${API}/v1/estado")"
 [[ "${CODIGO}" == "200" ]] && ok "token aceito pelas rotas do app" \
     || falha "as rotas do app responderam ${CODIGO} (esperado 200)"
 
@@ -266,7 +274,7 @@ done
 
 # --- 5. dados ---------------------------------------------------------------
 passo "[5/5] Dados"
-TOTAL="$(curl -fsS http://127.0.0.1:8000/v1/publico/resumo \
+TOTAL="$(curl -fsS "${API}/v1/publico/resumo" \
     | grep -o '"total":[0-9]*' | cut -d: -f2 | paste -sd+ | bc 2>/dev/null || echo 0)"
 
 if [[ "${TOTAL:-0}" -gt 0 ]]; then
