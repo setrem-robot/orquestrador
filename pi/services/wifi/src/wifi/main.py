@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import os
+import queue
 import signal
 import time
 from typing import Any
@@ -68,16 +69,41 @@ def publicarStatusWifi(mqttSvc: MqttService, resposta: dict[str, Any]) -> None:
     )
 
 
-def aoReceberComando(
-    mqttSvc: MqttService, topico: str, comando: dict[str, Any]
-) -> None:
-    """Handler de robo/wifi/comando: aplica a ação e publica o estado."""
+def criarFila() -> queue.Queue:
+    # Curta: quem aperta "conectar" dez vezes não quer dez conexões em fila.
+    return queue.Queue(maxsize=4)
+
+
+def aoReceberComando(fila: queue.Queue, topico: str, comando: dict[str, Any]) -> None:
+    """Handler de robo/wifi/comando: só enfileira.
+
+    Roda na thread de rede do paho. O `nmcli` leva até um minuto, e nesse tempo
+    ela não responderia ao broker, que daria o serviço por morto.
+    """
+    try:
+        fila.put_nowait(comando)
+    except queue.Full:
+        logger.warning("Já há comandos de wifi demais esperando; ignorando este.")
+
+
+def aplicarProximo(mqttSvc: MqttService, fila: queue.Queue, espera: float) -> bool:
+    """Aplica o próximo comando e publica o estado. `False` se não havia nenhum."""
+    try:
+        comando = fila.get(timeout=espera) if espera else fila.get_nowait()
+    except queue.Empty:
+        return False
     resposta = rede.processar(comando, WIFI_IFACE)
     if resposta.get("ok"):
         logger.info("Comando wifi '%s' aplicado: %s", resposta.get("acao"), resposta)
     else:
         logger.warning("Comando wifi falhou: %s", resposta)
     publicarStatusWifi(mqttSvc, resposta)
+    return True
+
+
+def publicarEstadoInicial(mqttSvc: MqttService) -> None:
+    """Estado da rede ao subir. `processar` não levanta se o nmcli falhar."""
+    publicarStatusWifi(mqttSvc, rede.processar({"acao": "status"}, WIFI_IFACE))
 
 
 def main() -> None:
@@ -90,17 +116,16 @@ def main() -> None:
         port=MQTT_PORT,
         heartbeatTopic=topics.heartbeat(SERVICO),
     )
+    fila = criarFila()
     mqttSvc.on(
         topics.WIFI_COMANDO,
-        lambda topico, msg: aoReceberComando(mqttSvc, topico, msg),
+        lambda topico, msg: aoReceberComando(fila, topico, msg),
     )
     mqttSvc.start()
     logger.info("Serviço wifi no ar; aguardando comandos em %s.", topics.WIFI_COMANDO)
 
     # Ao subir, publica o estado atual da rede (útil para o dashboard/nuvem).
-    publicarStatusWifi(
-        mqttSvc, {"ok": True, "acao": "status", **rede.statusAtual(WIFI_IFACE)}
-    )
+    publicarEstadoInicial(mqttSvc)
 
     proximoHeartbeat = 0.0
     try:
@@ -114,9 +139,7 @@ def main() -> None:
                     retain=True,
                 )
                 proximoHeartbeat = agora + HEARTBEAT_INTERVALO_S
-            # O trabalho real acontece no callback (thread do paho); aqui só
-            # mantemos o processo vivo e responsivo a parada/heartbeat.
-            time.sleep(0.5)
+            aplicarProximo(mqttSvc, fila, espera=0.5)
     finally:
         mqttSvc.stop()
 
