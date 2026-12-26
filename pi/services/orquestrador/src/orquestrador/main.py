@@ -69,7 +69,11 @@ def aoReceberComando(mqttSvc: MqttService, topico: str, comando: dict[str, Any])
     publicacoes = rotear(comando)
     if not publicacoes:
         return
+    recebidoEm = comando.get(topics.RECEBIDO_EM, time.monotonic())
     for destino, payload in publicacoes:
+        if destino == topics.MOTORES_COMANDO:
+            # Os motores descartam movimento velho; ver `validade` lá.
+            payload = {**payload, topics.RECEBIDO_EM: recebidoEm}
         mqttSvc.publishJson(destino, payload, qos=1)
         # Só a ação, nunca o payload: o de Wi-Fi leva a senha da rede.
         logger.info("Comando roteado -> %s: %s", destino, paraLog(payload.get("acao")))

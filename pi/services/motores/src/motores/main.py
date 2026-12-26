@@ -77,6 +77,10 @@ ACELERACAO = float(os.environ.get("ACELERACAO", "3.0"))
 #: margem para três repetições perdidas antes de o robô parar sozinho.
 COMANDO_TIMEOUT_S = float(os.environ.get("COMANDO_TIMEOUT_S", "1.0"))
 
+#: Idade a partir da qual um comando de movimento é descartado. Separado do
+#: vigia porque continua valendo com ele desligado.
+VALIDADE_S = 1.0
+
 #: Volta do laço. Precisa ser bem menor que a rampa inteira, senão a aceleração
 #: sai em degraus em vez de subida; 50 ms dão seis passos numa rampa de um terço
 #: de segundo e continuam custando quase nada de CPU.
@@ -89,6 +93,16 @@ def tratarSinal(signum, frame) -> None:
     global parar
     logger.info("Sinal %s recebido; encerrando com elegância...", signum)
     parar = True
+
+
+def recente(origem: Any, agora: float) -> bool:
+    """Se o comando nasceu há menos de `VALIDADE_S`.
+
+    Com o broker fora do ar, a ponte guarda os comandos e os entrega de uma vez
+    quando ele volta. Carimbo do futuro também não vale: o relógio é o do boot,
+    e um maior que o de agora veio de antes do último.
+    """
+    return isinstance(origem, (int, float)) and 0 <= agora - origem < VALIDADE_S
 
 
 class ServicoMotores:
@@ -149,7 +163,7 @@ class ServicoMotores:
                 linear=float(comando.get("linear", 0.0)),
                 angular=float(comando.get("angular", 0.0)),
             )
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             # Comando malformado é lixo de transmissão ou app desatualizado.
             # Nenhum dos dois pode derrubar o serviço que segura os motores.
             logger.warning("Comando de motor recusado (%s): %s", exc, comando)
@@ -161,7 +175,11 @@ class ServicoMotores:
             self.vigia.paradaRecebida()
             self.acionamento.aplicar(self.rampa.pararAgora())
         else:
-            self.vigia.movimentoRecebido(agora)
+            origem = comando.get(topics.RECEBIDO_EM, agora)
+            if not recente(origem, agora):
+                logger.warning("Comando '%s' velho; ignorando.", acao)
+                return
+            self.vigia.movimentoRecebido(origem)
             self.rampa.pedir(alvo)
 
         logger.info("Comando: %s -> esquerda=%.2f direita=%.2f", acao, alvo.esquerda, alvo.direita)

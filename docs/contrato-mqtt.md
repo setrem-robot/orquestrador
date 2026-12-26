@@ -129,6 +129,17 @@ não repete o comando** — do contrário o robô para no meio de todo movimento
 app antigo com um Pi atualizado tem exatamente esse sintoma, e o log do serviço
 `motores` diz isso com todas as letras.
 
+### Comando velho não move o robô
+
+Um comando pode levar `recebido_em`: o `time.monotonic()` do Pi no instante em
+que ele chegou pelo BLE. Quem carimba é a ponte; o app não manda nem precisa
+saber. O serviço `motores` descarta movimento com 1 s ou mais, e conta o silêncio
+do vigia a partir desse instante. `parar` vale com qualquer idade.
+
+O campo é opcional. Sem ele, o orquestrador carimba na chegada, o que cobre só o
+trecho dele até os motores: comandos presos na fila de uma ponte antiga, com o
+broker fora do ar, ainda são executados na volta.
+
 > **Tudo entra por um único caminho.** O app tem um canal Bluetooth: a ponte
 > BLE do Pi. Até a credencial de Wi-Fi viaja como um comando comum
 > (app → BLE → Pi → `robo/comando/entrada`).
@@ -138,8 +149,8 @@ app antigo com um Pi atualizado tem exatamente esse sintoma, e o log do serviço
 ### `robo/motores/comando`
 Comando normalizado para o grupo de Movimento.
 ```json
-{"acao": "frente", "velocidade": 80}
-{"acao": "mover", "linear": 0.8, "angular": -0.3}
+{"acao": "frente", "velocidade": 80, "recebido_em": 5123.42}
+{"acao": "mover", "linear": 0.8, "angular": -0.3, "recebido_em": 5123.72}
 ```
 
 ### `robo/voz/falar`
