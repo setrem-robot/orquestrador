@@ -151,14 +151,15 @@ no_pi() { "${COMPOSE[@]}" exec -T pi "$@"; }
 export -f suite_cara ambiente no_pi
 isolado() { bash -c "set -euo pipefail; COMPOSE=(\$HOMOLOG_COMPOSE); $1"; }
 
-echo "==> Suítes e montagem do ambiente (ao mesmo tempo)"
+echo "==> Suítes"
 TESTAR_PIP_CACHE=atlas-homolog-pip etapa suites-orquestrador bash "$RODADA/orquestrador/scripts/testar.sh" & P1=$!
 etapa suites-roboteye isolado suite_cara & P2=$!
-etapa ambiente isolado ambiente & P3=$!
-AMBIENTE=true
 conferir suites-orquestrador $P1
 conferir suites-roboteye $P2
-wait $P3 || { AMBIENTE=false; FALHAS+=(ambiente); }
+# Depois das suítes: tudo junto não cabe na memória e no disco desta máquina.
+echo "==> Ambiente"
+AMBIENTE=true
+etapa ambiente isolado ambiente || { AMBIENTE=false; FALHAS+=(ambiente); }
 
 flock -u 9
 if $AMBIENTE; then

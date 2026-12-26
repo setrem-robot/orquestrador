@@ -16,6 +16,9 @@ services:
     container_name: !reset null
   api:
     container_name: !reset null
+    healthcheck:
+      timeout: 30s
+      start_period: 180s
   caddy:
     container_name: !reset null
   cloudflared:
