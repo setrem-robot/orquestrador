@@ -108,7 +108,7 @@ O orquestrador normaliza internamente para o formato expandido com velocidade pa
 Um comando de movimento **não vale para sempre**. Enquanto o dedo está no botão,
 o app repete o mesmo comando a cada **300 ms**; se o serviço de motores ficar
 **1 s** sem receber nada, ele para os motores por conta própria e publica em
-`robo/motores/status` com `"motivo": "sem_comando"`.
+`robo/motores/status` com o porquê em `motivo`.
 
 Isso existe porque o comando de parar viaja pelo mesmo caminho que pode quebrar.
 O app manda `F` quando o dedo desce e `S` quando sobe; se a conexão morrer entre
@@ -183,7 +183,7 @@ Cada mensagem da rota segura, já validada, republicada pelo orquestrador.
 | Tópico                     | Produtor          | Retained | Exemplo de payload |
 |----------------------------|-------------------|----------|--------------------|
 | `robo/gps/posicao`         | serviço `gps`     | sim      | `{"lat":-28.2,"lon":-54.0,"fix":true,"satelites":7,"velocidade_kmh":1.2,"ts":...}` |
-| `robo/motores/status`      | grupo Movimento   | sim      | `{"acao":"frente","velocidade":80,"esquerda":0.8,"direita":0.8}` |
+| `robo/motores/status`      | grupo Movimento   | sim      | `{"acao":"frente","velocidade":80,"esquerda":0.8,"direita":0.8,"backend":"stepper","ts":...}`; em parada automática, `motivo` traz o porquê em texto |
 | `robo/sistema/bateria`     | (a definir)       | sim      | `{"percentual":83,"tensao_v":12.4}` |
 | `robo/sistema/wifi`        | serviço `wifi`    | sim      | `{"conectado":true,"ssid":"MinhaRede","ip":"192.168.0.42","ts":...}` |
 | `robo/telemetria/sistema`  | serviço `telemetria` | não   | `{"temperatura_c":66.4,"cpu":{"uso_pct":8.3,"por_nucleo":[7,9,8,10],"freq_mhz":1500,"governor":"ondemand","voltagem_v":0.86},"memoria":{"uso_pct":55,"disponivel_mb":3600,"swap_total_mb":2048,"swap_usado_mb":0},"disco":{"uso_pct":42,"livre_gb":16},"throttled":{"ok":true,...},"processos":{"rodando":2,"total":210},"rede":{"eth0":{"rx_mb":1.1,"tx_mb":0.4}},"uptime_s":7200,"ts":...}` |

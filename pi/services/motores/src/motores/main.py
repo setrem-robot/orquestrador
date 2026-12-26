@@ -144,6 +144,11 @@ class ServicoMotores:
         #: `main`). Ver o porquê no docstring da classe.
         self.cadeado = threading.RLock()
 
+    def iniciar(self) -> None:
+        """Anuncia que está parado, por cima do que a execução anterior deixou."""
+        with self.cadeado:
+            self.anunciar("parar", Velocidades(), motivo="servico_iniciado")
+
     # -- entrada -----------------------------------------------------------
     def receber(self, comando: dict[str, Any], agora: float) -> None:
         """Aceita um comando do contrato MQTT e o transforma em alvo."""
@@ -211,6 +216,7 @@ class ServicoMotores:
                 self.acionamento.parar()
             finally:
                 self.acionamento.fechar()
+            self.anunciar("parar", Velocidades(), motivo="servico_encerrado")
 
     # -- saída -------------------------------------------------------------
     def anunciar(self, acao: str, alvo: Velocidades, *, motivo: str = "") -> None:
@@ -221,6 +227,8 @@ class ServicoMotores:
             "velocidade": round(100 * max(abs(alvo.esquerda), abs(alvo.direita))),
             "esquerda": round(alvo.esquerda, 3),
             "direita": round(alvo.direita, 3),
+            # "simulado" aqui é o robô que aceita tudo e não anda.
+            "backend": self.acionamento.nome,
         }
         if motivo:
             status["motivo"] = motivo
@@ -230,7 +238,8 @@ class ServicoMotores:
             return
         self.ultimoStatus = status
         if self.publicar is not None:
-            self.publicar(status)
+            # `ts` fica fora da comparação acima, senão nada seria repetido.
+            self.publicar({**status, "ts": time.time()})
 
 
 def main() -> None:
@@ -259,6 +268,7 @@ def main() -> None:
         lambda topico, msg: servico.receber(msg, time.monotonic()),
     )
     mqttSvc.start()
+    servico.iniciar()
     logger.info("Serviço motores no ar; aguardando comandos em %s.", topics.MOTORES_COMANDO)
     if vigia.ligado:
         logger.info(

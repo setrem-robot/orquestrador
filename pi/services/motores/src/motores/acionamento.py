@@ -75,6 +75,9 @@ def passosPorSegundo(velocidade: float) -> float:
 class Acionamento(ABC):
     """Contrato de qualquer coisa que faça o robô se mover."""
 
+    #: Como aparece no status e no log.
+    nome: str
+
     @abstractmethod
     def aplicar(self, velocidades: Velocidades) -> None:
         """Faz o robô andar nessas velocidades. Deve ser barato e idempotente.
@@ -109,6 +112,8 @@ class AcionamentoSimulado(Acionamento):
     nenhum motor ligado. Antes, qualquer mudança aqui exigia o robô montado.
     """
 
+    nome = "simulado"
+
     def __init__(self) -> None:
         self.historico: list[Velocidades] = []
         self.parou = 0
@@ -136,6 +141,8 @@ class AcionamentoSimulado(Acionamento):
 
 class AcionamentoStepper(Acionamento):
     """Dois motores de passo com driver TMC2209, pulso por PWM."""
+
+    nome = "stepper"
 
     def __init__(self, *, invertidoEsquerda: bool = False, invertidoDireita: bool = False) -> None:
         # Importado aqui, e não no topo, para o módulo continuar carregando numa

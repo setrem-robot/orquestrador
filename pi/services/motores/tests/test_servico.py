@@ -127,6 +127,28 @@ class TestParadas(unittest.TestCase):
         self.assertTrue(motores.fechado)
 
 
+class TestStatusNaoMente(unittest.TestCase):
+    """O tópico é retido: o último status fica valendo para quem chegar depois."""
+
+    def testComecaDizendoQueEstaParado(self):
+        servico, _, publicado = montar()
+        servico.iniciar()
+        self.assertEqual(publicado[-1]["acao"], "parar")
+
+    def testEncerrarEmMovimentoAnunciaAParada(self):
+        servico, _, publicado = montar()
+        servico.receber({"acao": "frente", "velocidade": 60}, agora=1.0)
+        servico.encerrar()
+        self.assertEqual(publicado[-1]["acao"], "parar")
+        self.assertEqual(publicado[-1]["velocidade"], 0)
+
+    def testLevaAHoraEQuemAciona(self):
+        servico, _, publicado = montar()
+        servico.receber({"acao": "frente"}, agora=1.0)
+        self.assertGreater(publicado[-1]["ts"], 1_600_000_000)
+        self.assertEqual(publicado[-1]["backend"], "simulado")
+
+
 class TestPulso(unittest.TestCase):
     """A conversão de velocidade em frequência do pulso STEP."""
 
