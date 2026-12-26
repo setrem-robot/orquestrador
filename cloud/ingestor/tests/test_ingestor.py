@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import socket
 import sys
 import time
 import unittest
@@ -92,6 +93,24 @@ class TestMensagemMalformada(IngestorBase):
         self.receber(alvo, {"a": 1})
         self.assertTrue(caida.fechada)
         self.assertEqual(len(nova.gravados), 1)
+
+
+class TestSessao(IngestorBase):
+    def testPedeSessaoPersistenteAoBroker(self):
+        # Com sessão limpa, o broker descarta o que a bridge entrega antes de o
+        # ingestor voltar a assinar. Lê o CONNECT que sai de verdade no socket.
+        with socket.create_server(("127.0.0.1", 0)) as servidor:
+            servidor.settimeout(5)
+            cliente = self.montar(ConexaoFalsa()).client
+            cliente.connect(*servidor.getsockname())
+            conexao, _ = servidor.accept()
+            with conexao:
+                conexao.settimeout(5)
+                pacote = conexao.recv(1024)
+            cliente.disconnect()
+        fim = pacote.index(b"MQTT") + 4
+        self.assertFalse(pacote[fim + 1] & 0x02, "clean session desligado")
+        self.assertIn(b"ingestor", pacote[fim:], "client_id fixo, para o broker reconhecer a sessão")
 
 
 class TestConninfo(unittest.TestCase):

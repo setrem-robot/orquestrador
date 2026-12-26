@@ -103,7 +103,11 @@ def timestampDoPayload(payload: dict) -> datetime:
 class Ingestor:
     def __init__(self) -> None:
         self.conn = conectarBanco()
-        self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="ingestor")
+        # Sessão persistente: o broker guarda o que chegar enquanto o ingestor não
+        # voltou. Limpa, a fila que a bridge entrega antes dele se perderia.
+        self.client = mqtt.Client(
+            mqtt.CallbackAPIVersion.VERSION2, client_id="ingestor", clean_session=False
+        )
         if MQTT_USERNAME:
             self.client.username_pw_set(MQTT_USERNAME, MQTT_PASSWORD)
         self.client.reconnect_delay_set(min_delay=1, max_delay=30)
