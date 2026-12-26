@@ -144,7 +144,7 @@ class Ingestor:
             try:
                 with self.conn.cursor() as cur:
                     cur.execute(INSERT_SQL, registro)
-                logger.info("Gravado: tipo=%s topico=%s", registro[1], registro[2])
+                logger.debug("Gravado: tipo=%s topico=%s", registro[1], registro[2])
                 return
             except psycopg.DataError as exc:
                 # O payload é que não serve (NaN, \u0000); a conexão está boa.
