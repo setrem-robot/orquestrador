@@ -137,4 +137,14 @@ const espera = () => new Promise(r => setTimeout(r, 0));
   assert.match(a.get('portao-erro').textContent, /inválido|permiss/i);
 }
 
+// 5) A posição de demonstração é rotulada, e todo id que o script usa existe na página.
+{
+  const a = ambiente({tokenInicial: 'ja-tinha'});
+  await espera(); await espera();
+  assert.equal(a.get('gps-demo').hidden, false, 'GPS de demonstração rotulado');
+  assert.equal(a.get('pi-demo').hidden, true, 'saúde real sem rótulo');
+  const html = readFileSync(resolve(site, 'completo/index.html'), 'utf8');
+  for (const [, id] of script.matchAll(/\bel\('([^']+)'\)/g)) assert.ok(html.includes(`id="${id}"`), `falta #${id} na página`);
+}
+
 console.log('OK: portão sem token, entrada, sessão persistida, gráficos montados, log e corte por 401.');

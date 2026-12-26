@@ -64,5 +64,22 @@ class TestNomesDosParametros(RotasBase):
         self.assertEqual(nomes("/v1/serie/{tipo}"), {"campo", "intervalo", "desde", "ate"})
 
 
+class TestDemonstracaoVemMarcada(RotasBase):
+    """Dado gerado pelos scripts não pode sair com cara de dado do robô."""
+
+    def testNoTrajetoPublico(self):
+        ponto = {"lat": -27.77, "lon": -54.24, "fix": True}
+        self.comBanco(lambda *_: [(AGORA, {**ponto, "demo": True}), (AGORA, ponto)])
+        pontos = self.cliente.get("/v1/publico/trajeto").json()["pontos"]
+        self.assertEqual([p["demo"] for p in pontos], [True, False])
+
+    def testNoResumoPublico(self):
+        main.cacheResumo.valor = None
+        self.addCleanup(setattr, main.cacheResumo, "valor", None)
+        self.comBanco(lambda *_: [("gps", 5, AGORA, True), ("sistema", 9, AGORA, None)])
+        tipos = self.cliente.get("/v1/publico/resumo").json()["tipos"]
+        self.assertEqual([t["demo"] for t in tipos], [True, False])
+
+
 if __name__ == "__main__":
     unittest.main()

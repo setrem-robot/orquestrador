@@ -29,7 +29,7 @@
     </ul>
     <section class="bloco bloco-saude" aria-labelledby="saude-titulo" id="saude">
       <div class="bloco-titulo saude-cabecalho">
-        <div><h2 id="saude-titulo">Saúde do robô</h2><p>Estado do Raspberry Pi na última leitura enviada.</p></div>
+        <div><h2 id="saude-titulo">Saúde do robô <span class="demo-tag" id="saude-demo" hidden>demonstração</span></h2><p>Estado do Raspberry Pi na última leitura enviada.</p></div>
         <span id="saude-estado" class="estado" role="status" aria-live="polite">Consultando…</span>
       </div>
       <ul class="metricas metricas-saude" aria-label="Saúde do Raspberry Pi">
@@ -43,14 +43,14 @@
     </section>
     <div class="painel-grid">
       <section class="bloco" aria-labelledby="trajeto-titulo">
-        <div class="bloco-titulo"><h2 id="trajeto-titulo">Trajeto recente</h2><p>Posições públicas registradas nas últimas 24 horas.</p></div>
+        <div class="bloco-titulo"><h2 id="trajeto-titulo">Trajeto recente <span class="demo-tag" id="trajeto-demo" hidden>demonstração</span></h2><p>Posições públicas registradas nas últimas 24 horas.</p></div>
         <div id="mapa" class="mapa" aria-label="Mapa do trajeto registrado" hidden></div>
         <div id="mapa-vazio" class="mapa-vazio"><div><strong id="mapa-vazio-titulo">Buscando posições</strong><p id="mapa-vazio-texto">O trajeto aparece quando há registros disponíveis.</p></div></div>
         <div class="bloco-rodape legenda-mapa"><span id="pontos-mapa">Aguardando GPS</span><span id="precisao-mapa">Posição com precisão reduzida</span></div>
       </section>
       <section class="bloco" aria-labelledby="sinais-titulo"><div class="bloco-titulo"><h2 id="sinais-titulo">Últimas atualizações</h2><p>Quando cada fonte enviou seu último registro.</p></div><ul id="sinais" class="lista-sinais"><li class="sem-registro">Consultando registros…</li></ul><div class="bloco-rodape">Horários no fuso do seu dispositivo.</div></section>
     </div>
-    <p class="painel-nota">As contagens representam registros no histórico, não valores atuais dos sensores. Uma resposta do servidor não significa que o robô está online.</p>
+    <p class="painel-nota">As contagens representam registros no histórico, não valores atuais dos sensores. O que aparece como <em>demonstração</em> foi gerado para testar o painel e não veio do robô. Uma resposta do servidor não significa que o robô está online.</p>
   </main>
   <footer class="faixa rodape"><p>Atlas · Engenharia de Computação · SETREM</p><a href="../">Conhecer o projeto <span aria-hidden="true">↗</span></a></footer>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>

@@ -299,8 +299,9 @@ def resumoPublico() -> dict:
                 "total": total,
                 "ultima": iso(ultima),
                 "idade_s": round((agora - ultima).total_seconds(), 1) if ultima else None,
+                "demo": demo is True,
             }
-            for tipo, total, ultima in linhas
+            for tipo, total, ultima, demo in linhas
         ],
     }
     cacheResumo.guardar(resposta)
@@ -363,6 +364,8 @@ def montarPonto(ts: datetime, payload: dict) -> dict:
         "lon": numero(payload.get("lon")),
         "velocidade_kmh": numero(payload.get("velocidade_kmh")),
         "satelites": payload.get("satelites"),
+        # Dado gerado por `cloud/scripts/`, e não pelo robô: a tela precisa dizer.
+        "demo": payload.get("demo") is True,
     }
 
 

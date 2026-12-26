@@ -253,13 +253,23 @@ def resumo() -> tuple[str, tuple]:
 
     É o que a landing page mostra sem precisar de nenhum dado sensível: dá para
     ver que o robô existe e está vivo sem expor onde ele está.
+
+    `demo` diz se a mais recente é de demonstração. Só ela, buscada pelo índice:
+    olhar o payload de todas leria a tabela inteira do disco.
     """
     sql = """
-        SELECT tipo, count(*) AS total,
-               max(ts) FILTER (WHERE ts <= now() + INTERVAL '5 minutes') AS ultima
-        FROM telemetria
-        GROUP BY tipo
-        ORDER BY tipo
+        SELECT r.tipo, r.total, r.ultima,
+               (SELECT t.payload->>'demo' = 'true'
+                FROM telemetria t
+                WHERE t.tipo = r.tipo AND t.ts = r.ultima
+                LIMIT 1) AS demo
+        FROM (
+            SELECT tipo, count(*) AS total,
+                   max(ts) FILTER (WHERE ts <= now() + INTERVAL '5 minutes') AS ultima
+            FROM telemetria
+            GROUP BY tipo
+        ) r
+        ORDER BY r.tipo
     """
     return sql, ()
 

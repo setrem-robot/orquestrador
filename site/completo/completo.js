@@ -188,12 +188,12 @@
     const memp = nofim(mem.uso_pct);
     const pct = nofim(bat.percentual);
 
-    cont.append(tileVital({geral: true, rotulo: 'Estado geral', valor: gtxt, estado: ge, nota}));
-    cont.append(tileVital({rotulo: 'Temperatura', valor: fixo(temp, 1) ?? '—', unidade: '°C', estado: temp == null ? 'neutro' : temp > 78 ? 'critico' : temp > 70 ? 'atencao' : 'bom', spark: serie(evSis, 'temperatura_c'), nota: thr ? (thr.ok ? 'sem throttling' : 'throttling!') : null}));
-    cont.append(tileVital({rotulo: 'CPU', valor: fixo(uso) ?? '—', unidade: '%', estado: uso == null ? 'neutro' : uso > 90 ? 'atencao' : 'bom', spark: serie(evSis, 'cpu.uso_pct'), nota: cpu.freq_mhz ? cpu.freq_mhz + ' MHz' : null}));
-    cont.append(tileVital({rotulo: 'Memória', valor: fixo(memp) ?? '—', unidade: '%', estado: memp == null ? 'neutro' : memp > 90 ? 'atencao' : 'bom', spark: serie(evSis, 'memoria.uso_pct'), nota: Number.isFinite(mem.disponivel_mb) ? mem.disponivel_mb.toLocaleString('pt-BR') + ' MB livres' : null}));
+    cont.append(tileVital({demo: !!d.demo, geral: true, rotulo: 'Estado geral', valor: gtxt, estado: ge, nota}));
+    cont.append(tileVital({demo: !!d.demo, rotulo: 'Temperatura', valor: fixo(temp, 1) ?? '—', unidade: '°C', estado: temp == null ? 'neutro' : temp > 78 ? 'critico' : temp > 70 ? 'atencao' : 'bom', spark: serie(evSis, 'temperatura_c'), nota: thr ? (thr.ok ? 'sem throttling' : 'throttling!') : null}));
+    cont.append(tileVital({demo: !!d.demo, rotulo: 'CPU', valor: fixo(uso) ?? '—', unidade: '%', estado: uso == null ? 'neutro' : uso > 90 ? 'atencao' : 'bom', spark: serie(evSis, 'cpu.uso_pct'), nota: cpu.freq_mhz ? cpu.freq_mhz + ' MHz' : null}));
+    cont.append(tileVital({demo: !!d.demo, rotulo: 'Memória', valor: fixo(memp) ?? '—', unidade: '%', estado: memp == null ? 'neutro' : memp > 90 ? 'atencao' : 'bom', spark: serie(evSis, 'memoria.uso_pct'), nota: Number.isFinite(mem.disponivel_mb) ? mem.disponivel_mb.toLocaleString('pt-BR') + ' MB livres' : null}));
     cont.append(tileVital({rotulo: 'Bateria', valor: fixo(pct, 0) ?? '—', unidade: '%', estado: pct == null ? 'neutro' : pct < 15 ? 'critico' : pct < 30 ? 'atencao' : 'bom', spark: serie(evBat, 'percentual'), demo: !!bat.demo, nota: fixo(bat.tensao_v, 2) !== null ? fixo(bat.tensao_v, 2) + ' V' : null}));
-    cont.append(tileVital({rotulo: 'Ligado', valor: tempoLigado(d.uptime_s), estado: 'neutro', nota: cpu.governor || null}));
+    cont.append(tileVital({demo: !!d.demo, rotulo: 'Ligado', valor: tempoLigado(d.uptime_s), estado: 'neutro', nota: cpu.governor || null}));
 
     const ids = Object.values(itens).map(idadeDe).filter(Number.isFinite);
     const novo = ids.length ? Math.min(...ids) : NaN;
@@ -204,6 +204,7 @@
   function desenharPi(item) {
     const d = (item && item.dados) || {};
     const cpu = d.cpu || {}, mem = d.memoria || {}, disco = d.disco || {}, thr = d.throttled, proc = d.processos;
+    el('pi-demo').hidden = !d.demo;
     const det = el('pi-detalhe'); det.replaceChildren();
     const par = (rot, val) => { const li = texto(det, 'li'); texto(li, 'span', 'rotulo', rot); texto(li, 'strong', null, val); };
     par('Frequência', cpu.freq_mhz ? cpu.freq_mhz + ' MHz' : '—');
@@ -292,7 +293,7 @@
   // ---- aba: localização (mapa preguiçoso) ------------------------------
   function desenharGpsInfo(item) {
     const d = (item && item.dados) || {};
-    el('gps-demo') && (el('gps-demo').hidden = !d.demo);
+    el('gps-demo').hidden = !d.demo;
     el('g-lat').textContent = fixo(d.lat, 6) ?? '—';
     el('g-lon').textContent = fixo(d.lon, 6) ?? '—';
     el('g-fix').textContent = d.fix ? 'com sinal' : 'sem sinal';
@@ -319,7 +320,7 @@
     camada = window.L.layerGroup([linha, ponta]).addTo(mapa);
     mapa.fitBounds(linha.getBounds(), {padding: [26, 26], maxZoom: 18});
     const ult = Date.parse(pontos[pontos.length - 1].ts);
-    el('g-pontos').textContent = pontos.length + ' posições · precisão total · última ' + (Number.isFinite(ult) ? new Date(ult).toLocaleString('pt-BR') : '—');
+    el('g-pontos').textContent = pontos.length + ' posições' + (pontos.some(p => p.demo) ? ' (com demonstração)' : '') + ' · precisão total · última ' + (Number.isFinite(ult) ? new Date(ult).toLocaleString('pt-BR') : '—');
   }
 
   // ---- carregamento ----------------------------------------------------

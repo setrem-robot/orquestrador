@@ -128,4 +128,22 @@ await a.get('atualizar').events.click();
 assert.match(a.get('estado-conexao').className, /erro/);
 assert.equal(a.get('atualizar').disabled, false);
 
+// Dado de demonstração aparece rotulado, e sozinho não conta como robô vivo.
+const agora = () => new Date().toISOString();
+a.resposta.resumo = {tipos: [{tipo: 'gps', total: 1, ultima: agora(), demo: true}]};
+a.resposta.saude = {ts: agora(), dados: {temperatura_c: 50, demo: true}};
+a.resposta.trajeto = {pontos: [{lat: -28.1, lon: -54.1, ts: agora(), demo: true}]};
+await a.get('atualizar').events.click();
+assert.equal(a.get('saude-demo').hidden, false, 'Saúde de demonstração rotulada');
+assert.equal(a.get('trajeto-demo').hidden, false, 'Trajeto de demonstração rotulado');
+assert.equal(a.get('sinais').children[0].children[0].children[0].textContent, 'demonstração');
+assert.match(a.get('estado-conexao').textContent, /demonstração/);
+a.resposta.resumo = {tipos: [{tipo: 'gps', total: 1, ultima: agora(), demo: false}]};
+a.resposta.saude = {ts: agora(), dados: {temperatura_c: 50}};
+a.resposta.trajeto = {pontos: [{lat: -28.1, lon: -54.1, ts: agora(), demo: false}]};
+await a.get('atualizar').events.click();
+assert.equal(a.get('saude-demo').hidden, true);
+assert.equal(a.get('trajeto-demo').hidden, true);
+assert.match(a.get('estado-conexao').textContent, /Telemetria recente/);
+
 console.log('OK: referências locais, vazio, dado antigo, falha parcial, recuperação, mapa indisponível, limpeza do mapa, saúde do robô, alerta de subtensão, aba oculta, concorrência e contrato inválido.');
