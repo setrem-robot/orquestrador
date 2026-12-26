@@ -93,6 +93,16 @@ class TestLimitador(unittest.TestCase):
         self.assertTrue(limitador.permitir("1.2.3.4"))
 
 
+class TestLimitadorComMuitosIps(unittest.TestCase):
+    def testALimpezaNaoRodaACadaPedido(self):
+        limitador = Limitador(teto=10, janelaS=60.0)
+        with mock.patch.object(limitador, "esquecerOciosos") as limpar:
+            for i in range(5100):
+                limitador.permitir(f"ip-{i}")
+        self.assertEqual(limpar.call_count, 1)
+
+
+
 class TestCacheCurto(unittest.TestCase):
     """O resumo público é a consulta mais cara servida sem token."""
 

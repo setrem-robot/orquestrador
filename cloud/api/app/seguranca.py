@@ -157,6 +157,7 @@ class Limitador:
         self.teto = teto
         self.janela = janelaS
         self.batidas: dict[str, deque[float]] = defaultdict(deque)
+        self.limpoEm = float("-inf")
 
     def permitir(self, chave: str) -> bool:
         agora = time.monotonic()
@@ -172,7 +173,9 @@ class Limitador:
         fila.append(agora)
         # Sem isto o dicionário cresceria para sempre num serviço exposto à
         # internet: cada IP que passa uma vez deixaria uma fila vazia atrás.
-        if len(self.batidas) > 5000:
+        # Uma vez por janela: a cada pedido, a varredura pesaria mais que ele.
+        if len(self.batidas) > 5000 and agora - self.limpoEm >= self.janela:
+            self.limpoEm = agora
             self.esquecerOciosos(agora)
         return True
 
