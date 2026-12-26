@@ -130,8 +130,9 @@ suite_cara() {
             (/v/bin/ruff check src tests && /v/bin/ruff format --check src tests && /v/bin/mypy) \
                 >/tmp/estilo 2>&1 & estilo=$!
             falhou=0
-            # Teste preso reprova, e o log diz em que linha ele parou.
-            timeout 300 /v/bin/python -m pytest -q -rs -o faulthandler_timeout=60 || falhou=1
+            # Teste preso reprova, e o log diz em que linha ele parou. Sem -q: o
+            # projeto já o põe, e dois escondem o total e o motivo dos pulados.
+            timeout 300 /v/bin/python -m pytest -rs -o faulthandler_timeout=60 || falhou=1
             wait $estilo || falhou=1
             cat /tmp/estilo
             exit $falhou'
