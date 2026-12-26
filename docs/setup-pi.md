@@ -18,6 +18,11 @@ leem o GPS, orquestram os comandos e reportam a saúde do próprio Pi.
 
 ## 2. Broker MQTT local
 
+> **No robô de produção o broker é o do `apt`**, instalado junto com a ponte BLE
+> do RobotEye. Nesse caso não suba o container: siga
+> [`pi/mosquitto/apt/robo.conf.example`](../pi/mosquitto/apt/robo.conf.example).
+> Dois brokers disputam a porta 1883.
+
 O broker escuta **apenas em loopback** (`127.0.0.1:1883`); nada de fora do Pi
 o alcança. A telemetria sobe para a nuvem pela *bridge*.
 
@@ -38,8 +43,13 @@ Todos os serviços compartilham um único virtualenv em `pi/.venv` e a lib
 `robo-common`. O script de instalação cuida da ordem correta:
 
 ```bash
-./pi/scripts/install.sh
+sudo apt install python3-gpiozero python3-lgpio   # só para o serviço motores
+./pi/scripts/install.sh                           # os cinco
+./pi/scripts/install.sh orquestrador motores      # só o que faz o robô andar
 ```
+
+Rode sem `sudo` na frente: as units saem com o seu usuário. Rode de novo depois
+de atualizar o código; o que já estava no ar é reiniciado.
 
 Serviços instalados:
 
@@ -53,6 +63,9 @@ Serviços instalados:
 
 ### Rodar manualmente (para testar)
 
+Pare antes o serviço do systemd (`sudo systemctl stop robo-motores`): dois
+processos com o mesmo nome no broker se derrubam sem parar.
+
 ```bash
 pi/.venv/bin/orquestrador
 MOTORES_BACKEND=simulado pi/.venv/bin/motores   # simulado: sem GPIO, só loga
@@ -63,7 +76,7 @@ pi/.venv/bin/telemetria   # saúde do Pi; roda em qualquer máquina (degrada for
 
 ### Rodar como serviço (systemd)
 
-Cada serviço tem um unit em `pi/systemd/`. Ajuste `User` e os caminhos se o
+O `install.sh` já faz isto. À mão: cada serviço tem um unit em `pi/systemd/`. Ajuste `User` e os caminhos se o
 repo não estiver em `/home/setrem/setrem-robot`, depois:
 
 ```bash
@@ -120,6 +133,8 @@ Você deve ver o `orquestrador` republicar em `robo/motores/comando`.
 | `GPS_PORT`              | `/dev/serial0` | gps                |
 | `GPS_BAUD`              | `9600`         | gps                |
 | `GPS_INTERVALO_S`       | `1`            | gps                |
+| `MOTORES_BACKEND`       | `auto` (`stepper` na unit) | motores |
+| `VELOCIDADE_PADRAO`     | `60`           | motores            |
 | `WIFI_IFACE`            | `wlan0`        | wifi               |
 | `MQTT_HOST`             | `127.0.0.1`    | todos              |
 | `MQTT_PORT`             | `1883`         | todos              |

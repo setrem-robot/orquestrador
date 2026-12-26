@@ -133,7 +133,7 @@ ABC (`abc.ABC` + `@abstractmethod`), e cada tipo de comando do app
 registrada em `_ROTAS: dict[str, ComandoRoteavel]`. A função pública
 `rotear()` despacha polimorficamente — `_ROTAS[tipo].rotear(comando)` —
 sem saber qual subclasse está do outro lado. Testes em
-`pi/services/orquestrador/tests/test_roteador.py` (30 casos, `unittest`,
+`pi/services/orquestrador/tests/test_roteador.py` (38 na suíte, `unittest`,
 sem broker MQTT nem hardware) comprovam isso, inclusive que
 `ComandoRoteavel()` sozinha não instancia (`TypeError`).
 
@@ -154,7 +154,7 @@ montado (ver abaixo).
 **`wifi/rede.py` já tem teste**, e a linha que dizia o contrário estava errada:
 o que precisa de Raspberry Pi é falar com o `nmcli`, não decidir *se* vai falar.
 `processar()` recebe um dict do app e devolve outro; trocando `runNmcli` por
-um dublê, os 16 testes de `pi/services/wifi/tests/` cobrem a validação inteira —
+um dublê, os testes de `pi/services/wifi/tests/` cobrem a validação inteira —
 que é a parte que importa, porque esse comando chega por um rádio BLE que não
 pede senha a ninguém.
 
@@ -193,7 +193,7 @@ custavam duas mil voltas de laço por segundo. Hoje o pino STEP recebe uma onda
 quadrada do PWM (gpiozero → lgpio), a frequência **é** a quantidade de passos
 por segundo, e mudar a velocidade é escrever um número.
 
-Rodar os 52 testes (sem Pi, sem motor, sem broker):
+Rodar os 71 testes (sem Pi, sem motor, sem broker):
 
 ```bash
 cd pi/services/motores && PYTHONPATH="src:../_common/src" python -m unittest discover -s tests

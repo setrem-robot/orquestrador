@@ -30,7 +30,8 @@ Bateria ──► robo/sistema/bateria┘                            │
 ```
 
 Regra de ouro: **só o que está sob `robo/telemetria/*` é replicado para a
-nuvem e persistido**. Quem decide o que entra nesse prefixo é o orquestrador.
+nuvem e persistido**. O orquestrador espelha GPS, motores, bateria e Wi-Fi; a
+saúde do Pi e a conversa são publicadas direto nesse prefixo.
 
 ## Comandos (entram do mundo externo)
 

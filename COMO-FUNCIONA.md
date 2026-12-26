@@ -96,9 +96,9 @@ Alguém encosta o dedo no botão **FRENTE** do app:
 |---|---|---|
 | 1 | App | Escreve `{"cmd":"F"}\n` na característica BLE. E **repete a cada 300 ms** enquanto o dedo estiver no botão (ver [§6](#6-segurança-de-movimento-três-camadas-independentes)). |
 | 2 | Ponte BLE (no Pi) | O Pi valida que é JSON e publica em `robo/comando/entrada`. **Não interpreta**: não sabe o que é `"F"`. (Roda no repositório `RobotEye`, `src/roboteye/ble/`.) |
-| 3 | `orquestrador/roteador.py` | Traduz. `{"cmd":"F"}` vira `{"acao":"frente","velocidade":60}` em `robo/motores/comando`. É aqui que a entrada não-confiável é validada e saturada. |
+| 3 | `orquestrador/roteador.py` | Traduz. `{"cmd":"F"}` vira `{"acao":"frente"}` em `robo/motores/comando`. É aqui que a entrada não-confiável é validada e saturada. |
 | 4 | `motores/main.py` | Recebe pela thread do MQTT, sob cadeado. |
-| 5 | `motores/cinematica.py` | `"frente"` vira `Velocidades(esquerda=1.0, direita=1.0)`. A `Rampa` acelera até lá sem tranco. |
+| 5 | `motores/cinematica.py` | `"frente"` vira `Velocidades(esquerda=0.6, direita=0.6)`, com a velocidade padrão de 60. A `Rampa` acelera até lá sem tranco. |
 | 6 | `motores/acionamento.py` | A velocidade vira frequência de uma onda quadrada no pino STEP. O motor gira sozinho enquanto ninguém mexer. |
 | 7 | `motores/vigia.py` | Em paralelo: se passar **1 segundo** sem o comando ser repetido, para tudo. Silêncio significa “pare”. |
 
@@ -244,7 +244,7 @@ Esta é a espinha do repositório. A fonte de verdade é
 | `robo/sistema/wifi` | `wifi` | telemetria | estado da conexão |
 | `robo/voz/falar` | `orquestrador` | *(ninguém ainda)* | texto para a Atlas falar |
 | `robo/rota/comando` | `orquestrador` | *(ninguém ainda)* | a rota segura, fatiada |
-| `robo/sistema/heartbeat/<serviço>` | cada serviço | telemetria | “online” / “offline” (Last Will) |
+| `robo/sistema/heartbeat/<serviço>` | cada serviço | *(ninguém ainda)* | “online” / “offline” (Last Will) |
 | `robo/telemetria/#` | `orquestrador` (espelho) | bridge → nuvem | tudo que vira histórico |
 
 ---
@@ -305,9 +305,9 @@ Nenhum precisa de Raspberry Pi, motor, broker ou banco.
 ./scripts/testar.sh
 
 # Ou serviço a serviço:
-cd pi/services/motores      && PYTHONPATH="src:../_common/src" python -m unittest discover -s tests   # 52
-cd pi/services/orquestrador && PYTHONPATH="src:../_common/src" python -m unittest discover -s tests   # 30
-cd pi/services/wifi         && PYTHONPATH="src:../_common/src" python -m unittest discover -s tests   # 16
+cd pi/services/motores      && PYTHONPATH="src:../_common/src" python -m unittest discover -s tests   # 71
+cd pi/services/orquestrador && PYTHONPATH="src:../_common/src" python -m unittest discover -s tests   # 38
+cd pi/services/wifi         && PYTHONPATH="src:../_common/src" python -m unittest discover -s tests   # 20
 
 cd cloud/api
 python3 -m pip install -r requirements-dev.txt   # httpx: o TestClient roda nele

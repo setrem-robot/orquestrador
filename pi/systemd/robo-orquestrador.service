@@ -8,7 +8,8 @@
 
 [Unit]
 Description=Robo PIE V - Orquestrador (roteamento de comandos e telemetria)
-# Não espera a rede: o broker é local, e o robô precisa andar sem Wi-Fi.
+# Não pede a rede: o broker é local. (O mosquitto.service do apt ainda espera
+# por ela; sem Wi-Fi, o boot demora mais.)
 After=mosquitto.service docker.service
 
 [Service]
