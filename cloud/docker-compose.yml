@@ -78,6 +78,7 @@ services:
       PGUSER: ${PGUSER:-robo}
       PGPASSWORD: ${PGPASSWORD:?defina PGPASSWORD no .env}
       PGDATABASE: ${PGDATABASE:-robo}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
   # A peça que faltava para o app conseguir LER o que o robô gravou. Só leitura:
   # quem escreve continua sendo o ingestor, acima.
@@ -106,6 +107,9 @@ services:
       CORS_ORIGENS: ${CORS_ORIGENS:-}
       PUBLICO_HABILITADO: ${PUBLICO_HABILITADO:-true}
       PRECISAO_GPS_PUBLICA: ${PRECISAO_GPS_PUBLICA:-4}
+      CONFIAR_EM_PROXY: ${CONFIAR_EM_PROXY:-true}
+      CACHE_RESUMO_S: ${CACHE_RESUMO_S:-60}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/saude').status==200 else 1)\""]
       interval: 30s
