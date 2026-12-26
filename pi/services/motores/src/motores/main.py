@@ -189,8 +189,10 @@ class ServicoMotores:
 
     def encerrar(self) -> None:
         with self.cadeado:
-            self.acionamento.parar()
-            self.acionamento.fechar()
+            try:
+                self.acionamento.parar()
+            finally:
+                self.acionamento.fechar()
 
     # -- saída -------------------------------------------------------------
     def anunciar(self, acao: str, alvo: Velocidades, *, motivo: str = "") -> None:
@@ -269,8 +271,10 @@ def main() -> None:
                 proximoHeartbeat = agora + HEARTBEAT_INTERVALO_S
             time.sleep(TICK_S)
     finally:
-        servico.encerrar()
-        mqttSvc.stop()
+        try:
+            servico.encerrar()
+        finally:
+            mqttSvc.stop()
 
 
 if __name__ == "__main__":

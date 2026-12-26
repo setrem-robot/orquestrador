@@ -158,17 +158,19 @@ class AcionamentoStepper(Acionamento):
         self.stepDir = PWMOutputDevice(DIR_STEP, frequency=PASSOS_S_MIN)
 
         self.energizado = False
-        self.aplicado = Velocidades()
+        #: O que os pinos fazem agora. `None` é "não sei": uma escrita falhou
+        #: no meio, e o próximo `aplicar` tem que escrever tudo de novo.
+        self.aplicado: Velocidades | None = Velocidades()
         self.sentidos: tuple[bool | None, bool | None] = (None, None)
 
     def aplicar(self, velocidades: Velocidades) -> None:
         if velocidades == self.aplicado:
             return
-        self.aplicado = velocidades
 
         if velocidades.parado:
             self.parar()
             return
+        self.aplicado = None
 
         efetivas = velocidades.invertendo(self.invEsq, self.invDir)
         if not self.energizado:
@@ -178,6 +180,7 @@ class AcionamentoStepper(Acionamento):
 
         self.pino(self.dirEsq, self.stepEsq, efetivas.esquerda, lado=0)
         self.pino(self.dirDir, self.stepDir, efetivas.direita, lado=1)
+        self.aplicado = velocidades
 
     def pino(self, direcao, passo, velocidade: float, *, lado: int) -> None:
         """Ajusta sentido e frequência de um lado."""
@@ -201,13 +204,30 @@ class AcionamentoStepper(Acionamento):
         passo.value = 0.5
 
     def parar(self) -> None:
-        self.stepEsq.value = 0.0
-        self.stepDir.value = 0.0
-        self.enEsq.on()  # HIGH desabilita
-        self.enDir.on()
+        """Desenergiza e corta o pulso. Tenta todos os pinos, mesmo com erro.
+
+        Se algum falhar, levanta no fim e deixa `aplicado` em `None`: anotar
+        "parado" antes de parar faria as paradas seguintes não fazerem nada.
+        """
+        self.aplicado = None
         self.energizado = False
-        self.aplicado = Velocidades()
         self.sentidos = (None, None)
+        erro: Exception | None = None
+        # EN primeiro (HIGH desabilita): sozinho, ele já para o motor.
+        for dispositivo, valor in (
+            (self.enEsq, 1),
+            (self.enDir, 1),
+            (self.stepEsq, 0.0),
+            (self.stepDir, 0.0),
+        ):
+            try:
+                dispositivo.value = valor
+            except Exception as exc:
+                logger.error("um pino não respondeu à parada: %s", exc)
+                erro = exc
+        if erro is not None:
+            raise erro
+        self.aplicado = Velocidades()
 
     def fechar(self) -> None:
         for dispositivo in (
