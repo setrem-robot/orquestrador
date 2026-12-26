@@ -139,7 +139,7 @@ class ComandoMotor(ComandoRoteavel):
         """
         try:
             v = float(valor)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 0.0
         # NaN passaria pelo `min` como 1.0, ou seja, velocidade máxima.
         return max(-1.0, min(1.0, v)) if math.isfinite(v) else 0.0
@@ -223,7 +223,7 @@ class ComandoRota(ComandoRoteavel):
         um ponto no planeta — é lixo de transmissão ou app com defeito."""
         try:
             v = float(valor)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         return v if -limite <= v <= limite else None
 

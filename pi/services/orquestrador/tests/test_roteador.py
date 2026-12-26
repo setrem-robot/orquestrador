@@ -166,8 +166,8 @@ class TestComandoMoverContinuo(unittest.TestCase):
         self.assertEqual(payload["linear"], 1.0)
 
     def testEixoQueNaoENumeroFinitoViraZero(self):
-        # O `json` do Python aceita NaN e Infinity.
-        for ruim in ("NaN", "Infinity", "-Infinity"):
+        # O `json` do Python aceita NaN, Infinity e inteiro que não cabe em float.
+        for ruim in ("NaN", "Infinity", "-Infinity", "9" * 400):
             with self.subTest(valor=ruim):
                 cmd = json.loads('{"tipo":"motor","acao":"mover","linear":%s,"angular":%s}' % (ruim, ruim))
                 _, payload = rotear(cmd)[0]
@@ -213,6 +213,10 @@ class TestComandoRota(unittest.TestCase):
         )
         self.assertEqual(
             rotear({"tipo": "rota", "acao": "ponto", "i": 0, "lat": 0, "lon": "x"}), []
+        )
+        # Inteiro que não cabe em float.
+        self.assertEqual(
+            rotear({"tipo": "rota", "acao": "ponto", "i": 0, "lat": 10**400, "lon": 0}), []
         )
 
     def testPontoSemIndiceEDescartado(self):
