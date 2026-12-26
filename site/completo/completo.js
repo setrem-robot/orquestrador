@@ -12,7 +12,7 @@
   const CHAVE = 'atlas_token';
   const HIST = 500; // eventos por tipo (teto da API)
   const SVGNS = 'http://www.w3.org/2000/svg';
-  const CORES = ['#46ebff', '#7bb8ff', '#ffcf6b', '#ff9f9f', '#c9a3ff', '#8bd3c7'];
+  const CORES = ['#04c9fd', '#7bb8ff', '#ffcf6b', '#ff9f9f', '#c9a3ff', '#8bd3c7'];
 
   const el = id => document.getElementById(id);
   const NOMES = {sistema: 'Saúde do Pi', gps: 'GPS', motores: 'Motores', bateria: 'Bateria', wifi: 'Wi-Fi'};
@@ -315,9 +315,11 @@
     mapa.invalidateSize();
     if (camada) mapa.removeLayer(camada);
     const ll = pontos.map(p => [p.lat, p.lon]);
-    const linha = window.L.polyline(ll, {color: '#04a0c9', weight: 4});
-    const ponta = window.L.circleMarker(ll[ll.length - 1], {radius: 7, color: '#08323d', weight: 2, fillColor: '#46ebff', fillOpacity: 1});
-    camada = window.L.layerGroup([linha, ponta]).addTo(mapa);
+    // Contorno escuro: o ciano da marca some sobre o mapa claro.
+    const contorno = window.L.polyline(ll, {color: '#08323d', weight: 8});
+    const linha = window.L.polyline(ll, {color: '#04c9fd', weight: 4});
+    const ponta = window.L.circleMarker(ll[ll.length - 1], {radius: 7, color: '#08323d', weight: 2, fillColor: '#04c9fd', fillOpacity: 1});
+    camada = window.L.layerGroup([contorno, linha, ponta]).addTo(mapa);
     mapa.fitBounds(linha.getBounds(), {padding: [26, 26], maxZoom: 18});
     const ult = Date.parse(pontos[pontos.length - 1].ts);
     el('g-pontos').textContent = pontos.length + ' posições' + (pontos.some(p => p.demo) ? ' (com demonstração)' : '') + ' · precisão total · última ' + (Number.isFinite(ult) ? new Date(ult).toLocaleString('pt-BR') : '—');

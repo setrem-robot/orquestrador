@@ -155,11 +155,13 @@
     if (assinatura !== assinaturaTrajeto) {
       if (camada) mapa.removeLayer(camada);
       const caminho = pontos.map(p => [p.lat, p.lon]);
-      const linha = window.L.polyline(caminho, {color: '#04a0c9', weight: 4});
+      // Contorno escuro: o ciano da marca some sobre o mapa claro.
+      const contorno = window.L.polyline(caminho, {color: '#08323d', weight: 8});
+      const linha = window.L.polyline(caminho, {color: '#04c9fd', weight: 4});
       const marcador = window.L.circleMarker(caminho[caminho.length - 1], {
-        radius: 7, color: '#08323d', weight: 2, fillColor: '#46ebff', fillOpacity: 1,
+        radius: 7, color: '#08323d', weight: 2, fillColor: '#04c9fd', fillOpacity: 1,
       });
-      camada = window.L.layerGroup([linha, marcador]).addTo(mapa);
+      camada = window.L.layerGroup([contorno, linha, marcador]).addTo(mapa);
       mapa.fitBounds(linha.getBounds(), {padding: [28, 28], maxZoom: 17});
       assinaturaTrajeto = assinatura;
     }
