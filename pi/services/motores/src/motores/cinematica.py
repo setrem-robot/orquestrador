@@ -31,6 +31,7 @@ para o caso em que a resposta certa é a brusca — e o `vigia` a usa.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 #: O vocabulário que o app fala hoje, e o par (linear, angular) de cada palavra.
@@ -112,7 +113,9 @@ def doComando(acao: str, velocidade: int = 60, *, linear: float = 0.0, angular: 
 
 
 def limitar(valor: float) -> float:
-    return max(-1.0, min(1.0, float(valor)))
+    v = float(valor)
+    # NaN passaria pelo `min` como 1.0, ou seja, velocidade máxima.
+    return max(-1.0, min(1.0, v)) if math.isfinite(v) else 0.0
 
 
 class Rampa:

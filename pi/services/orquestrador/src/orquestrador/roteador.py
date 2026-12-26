@@ -32,6 +32,7 @@ adicionar um comando novo é criar a subclasse e registrar uma instância em
 from __future__ import annotations
 
 import logging
+import math
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -97,7 +98,7 @@ class ComandoMotor(ComandoRoteavel):
 
     def rotear(self, cmd: dict[str, Any]) -> list[Publicacao]:
         acao = cmd.get("acao")
-        if acao not in self.ACOES_VALIDAS:
+        if not isinstance(acao, str) or acao not in self.ACOES_VALIDAS:
             logger.warning("Comando de motor com ação inválida: %s", paraLog(acao))
             return []
 
@@ -124,7 +125,7 @@ class ComandoMotor(ComandoRoteavel):
         """
         try:
             v = int(valor)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return VELOCIDADE_PADRAO
         return max(0, min(100, v))
 
@@ -140,7 +141,8 @@ class ComandoMotor(ComandoRoteavel):
             v = float(valor)
         except (TypeError, ValueError):
             return 0.0
-        return max(-1.0, min(1.0, v))
+        # NaN passaria pelo `min` como 1.0, ou seja, velocidade máxima.
+        return max(-1.0, min(1.0, v)) if math.isfinite(v) else 0.0
 
 
 class ComandoVoz(ComandoRoteavel):
@@ -180,7 +182,7 @@ class ComandoRota(ComandoRoteavel):
 
     def rotear(self, cmd: dict[str, Any]) -> list[Publicacao]:
         acao = cmd.get("acao")
-        if acao not in self.ACOES_VALIDAS:
+        if not isinstance(acao, str) or acao not in self.ACOES_VALIDAS:
             logger.warning("Comando de rota com ação inválida: %s", paraLog(acao))
             return []
 
@@ -211,7 +213,7 @@ class ComandoRota(ComandoRoteavel):
     def inteiroNaoNegativo(valor: Any) -> int | None:
         try:
             n = int(valor)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         return n if n >= 0 else None
 
