@@ -86,11 +86,15 @@ def estadoAtual() -> tuple[str, tuple]:
     por (tipo, ts desc) e fica com a primeira linha de cada tipo. Numa
     hypertable com índice em (tipo, ts DESC) — que o schema já cria — é uma
     varredura de índice por tipo, e não uma leitura da tabela inteira.
+
+    O teto de cinco minutos à frente vale para toda consulta de "o último":
+    linha gravada com relógio adiantado não pode esconder as de agora.
     """
     sql = """
         SELECT DISTINCT ON (tipo) tipo, ts, payload
         FROM telemetria
         WHERE ts > now() - INTERVAL '7 days'
+          AND ts <= now() + INTERVAL '5 minutes'
         ORDER BY tipo, ts DESC
     """
     return sql, ()
@@ -251,7 +255,8 @@ def resumo() -> tuple[str, tuple]:
     ver que o robô existe e está vivo sem expor onde ele está.
     """
     sql = """
-        SELECT tipo, count(*) AS total, max(ts) AS ultima
+        SELECT tipo, count(*) AS total,
+               max(ts) FILTER (WHERE ts <= now() + INTERVAL '5 minutes') AS ultima
         FROM telemetria
         GROUP BY tipo
         ORDER BY tipo
@@ -271,6 +276,7 @@ def saudeSistema() -> tuple[str, tuple]:
         SELECT ts, payload
         FROM telemetria
         WHERE tipo = 'sistema'
+          AND ts <= now() + INTERVAL '5 minutes'
         ORDER BY ts DESC
         LIMIT 1
     """

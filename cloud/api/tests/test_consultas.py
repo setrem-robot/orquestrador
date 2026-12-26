@@ -148,5 +148,12 @@ class TestSaudeSistema(unittest.TestCase):
         self.assertIn("LIMIT 1", sql)
 
 
+class TestRelogioAdiantado(unittest.TestCase):
+    def testOUltimoNuncaVemDoFuturo(self):
+        for consulta in (consultas.estadoAtual, consultas.saudeSistema, consultas.resumo):
+            with self.subTest(consulta.__name__):
+                self.assertIn("ts <= now() + INTERVAL '5 minutes'", consulta()[0])
+
+
 if __name__ == "__main__":
     unittest.main()

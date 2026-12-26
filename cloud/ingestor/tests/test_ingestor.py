@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -89,6 +90,30 @@ class TestMensagemMalformada(IngestorBase):
         self.receber(alvo, {"a": 1})
         self.assertTrue(caida.fechada)
         self.assertEqual(len(nova.gravados), 1)
+
+
+class TestHorario(IngestorBase):
+    def gravado(self, payload) -> float:
+        conexao = ConexaoFalsa()
+        self.receber(self.montar(conexao), payload)
+        return conexao.gravados[0][0].timestamp()
+
+    def testValeOHorarioDoRobo(self):
+        # Inclusive o que ficou horas na fila da bridge e subiu atrasado.
+        antigo = time.time() - 14 * 3600
+        self.assertAlmostEqual(self.gravado({"ts": antigo}), antigo, places=3)
+
+    def testHorarioImpossivelViraOHorarioDeChegada(self):
+        # Um `ts` no futuro seria "o último" até a data chegar, escondendo
+        # todas as leituras de verdade.
+        for ts in (time.time() + 86400, 0, -1, 1e400, True, "ontem", None):
+            with self.subTest(ts=ts):
+                cru = json.dumps({"ts": ts}).replace("Infinity", "1e400").encode()
+                self.assertAlmostEqual(self.gravado(cru), time.time(), delta=5)
+
+    def testRelogioPoucoAdiantadoEAceito(self):
+        ts = time.time() + 60
+        self.assertAlmostEqual(self.gravado({"ts": ts}), ts, places=3)
 
 
 if __name__ == "__main__":

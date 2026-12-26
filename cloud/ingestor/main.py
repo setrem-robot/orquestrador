@@ -58,6 +58,12 @@ INSERT_SQL = (
     "INSERT INTO telemetria (ts, tipo, topico, payload) VALUES (%s, %s, %s, %s)"
 )
 
+#: Faixa de `ts` em que dá para acreditar. Antes dela é relógio que nunca foi
+#: acertado; depois, relógio adiantado, e a leitura passaria por "a última" até
+#: a data chegar, escondendo todas as verdadeiras. A folga cobre desvio normal.
+TS_MINIMO = datetime(2025, 1, 1, tzinfo=timezone.utc).timestamp()
+FOLGA_FUTURO_S = 300
+
 
 def conectarBanco() -> psycopg.Connection:
     """Abre a conexão com o TimescaleDB, esperando o banco subir.
@@ -84,14 +90,12 @@ def timestampDoPayload(payload: dict) -> datetime:
     """Usa o campo 'ts' (epoch em segundos) do payload, se presente e válido.
 
     Preferimos o instante em que o dado foi GERADO no robô; só caímos para o
-    horário de chegada (now) quando o produtor não carimbou o tempo.
+    horário de chegada (now) quando o produtor não carimbou o tempo, ou
+    carimbou um instante impossível.
     """
     ts = payload.get("ts")
-    if isinstance(ts, (int, float)):
-        try:
-            return datetime.fromtimestamp(ts, tz=timezone.utc)
-        except (OverflowError, OSError, ValueError):
-            pass
+    if isinstance(ts, (int, float)) and TS_MINIMO <= ts <= time.time() + FOLGA_FUTURO_S:
+        return datetime.fromtimestamp(ts, tz=timezone.utc)
     return datetime.now(tz=timezone.utc)
 
 
