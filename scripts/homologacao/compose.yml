@@ -9,7 +9,8 @@ services:
   timescaledb:
     container_name: !reset null
     ports: !reset []
-    # Só espera mais pela primeira subida: aqui o disco é dividido com o resto.
+    # Só espera mais: aqui o disco é dividido com o resto. tempos.py mostra quanto
+    # levou e avisa quando a VM, com os limites dela, teria dado por perdido.
     healthcheck:
       start_period: 180s
   ingestor:
