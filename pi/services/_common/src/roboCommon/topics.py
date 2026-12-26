@@ -40,6 +40,9 @@ ROTA_COMANDO = f"{ROOT}/rota/comando"
 # Chega originalmente como {"tipo":"wifi",...} no comando vindo do app.
 WIFI_COMANDO = f"{ROOT}/wifi/comando"
 
+# Tópicos que mandam fazer algo, em vez de contar como algo está.
+COMANDOS = frozenset({COMANDO_ENTRADA, MOTORES_COMANDO, VOZ_FALAR, ROTA_COMANDO, WIFI_COMANDO})
+
 # --- Sistema ---
 SISTEMA_BATERIA = f"{ROOT}/sistema/bateria"
 SISTEMA_HEARTBEAT = f"{ROOT}/sistema/heartbeat"
