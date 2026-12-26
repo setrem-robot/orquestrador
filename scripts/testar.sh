@@ -43,7 +43,8 @@ command -v docker >/dev/null 2>&1 || {
 FALHOU=0
 LOGS="$(mktemp -d)"
 trap 'rm -rf "${LOGS}"' EXIT
-trap 'docker ps -q --filter "name=atlas-homolog-suite-.*-$$" | xargs -r docker kill >/dev/null; exit 130' INT TERM
+# `-a`: pega também o container que ainda está sendo criado.
+trap 'docker ps -aq --filter "name=atlas-homolog-suite-.*-$$" | xargs -r docker rm -f >/dev/null; exit 130' INT TERM
 
 # O repositório entra só para leitura e é copiado lá dentro: o container roda
 # como root, e o que ele gravasse aqui você não conseguiria apagar.
@@ -53,16 +54,19 @@ rodar() {
     docker run --rm --name "atlas-homolog-suite-${nome}-$$" -v "${RAIZ}":/repo:ro \
         ${TESTAR_PIP_CACHE:+-v "${TESTAR_PIP_CACHE}":/root/.cache/pip} \
         "${imagem}" bash -c '
-            set -e
+            set -eo pipefail
             mkdir /w; cd /repo; cp -r pi cloud site scripts /w; cd /w
             instalar() { pip install -q --no-compile --root-user-action=ignore --disable-pip-version-check "$@"; }
             falhou=0
             # suite <pasta>: roda os testes dela e segue, para uma falha não
-            # esconder as outras. Pasta sem testes aparece, em vez de sumir.
+            # esconder as outras. Pasta sem testes e teste pulado reprovam: aqui
+            # tem tudo o que eles pedem, então sumir teste é defeito.
             suite() {
                 echo "--- $1 ---"
-                if [ -d "$1/tests" ]; then (cd "$1" && timeout 300 python -m pytest -q -rs -o faulthandler_timeout=60 tests) || falhou=1
-                else echo "SEM TESTES"; fi
+                if [ ! -d "$1/tests" ]; then echo "SEM TESTES: $1"; falhou=1; return; fi
+                (cd "$1" && timeout 300 python -m pytest -q -rs -o faulthandler_timeout=60 tests) \
+                    | tee /tmp/saida || falhou=1
+                if grep -q "^SKIPPED" /tmp/saida; then echo "TESTE PULADO: $1"; falhou=1; fi
             }
             '"${roteiro}"'
             exit $falhou'
