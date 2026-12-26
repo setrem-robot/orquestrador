@@ -155,10 +155,15 @@ async def portaPublica(request: Request) -> None:
 
 
 # ---------------------------------------------------------------------------
+# As rotas abaixo são `def`, e não `async def`: o psycopg daqui é bloqueante, e
+# numa rota `async` uma consulta lenta para a API inteira, inclusive `/saude`. Com
+# `def` o FastAPI roda cada uma numa thread. Os porteiros acima continuam `async`:
+# rodam todos no mesmo laço, e é isso que dispensa cadeado no limitador.
+# ---------------------------------------------------------------------------
 # Saúde
 # ---------------------------------------------------------------------------
 @app.get("/saude", tags=["saúde"])
-async def saude() -> JSONResponse:
+def saude() -> JSONResponse:
     """Sem token de propósito: é o healthcheck do Docker e do túnel.
 
     Não conta nada sobre o robô — só se esta API consegue falar com o banco.
@@ -179,7 +184,7 @@ async def saude() -> JSONResponse:
 # Rotas do app
 # ---------------------------------------------------------------------------
 @app.get("/v1/estado", tags=["app"], dependencies=[Depends(exigeToken)])
-async def estado() -> dict:
+def estado() -> dict:
     """O último valor de cada tipo de telemetria — o painel do app.
 
     Vem com `idade_s` já calculado. Sem ele, a tela mostraria "bateria 83%" com
@@ -200,7 +205,7 @@ async def estado() -> dict:
 
 
 @app.get("/v1/trajeto", tags=["app"], dependencies=[Depends(exigeToken)])
-async def trajeto(
+def trajeto(
     desde: datetime | None = None,
     ate: datetime | None = None,
     limite: int | None = Query(default=None, ge=1),
@@ -212,7 +217,7 @@ async def trajeto(
 
 
 @app.get("/v1/serie/{tipo}", tags=["app"], dependencies=[Depends(exigeToken)])
-async def serie(
+def serie(
     tipo: str,
     campo: str = Query(
         description="campo numérico do payload; aninhado com pontos, ex.: percentual, cpu.uso_pct",
@@ -242,7 +247,7 @@ async def serie(
 
 
 @app.get("/v1/eventos", tags=["app"], dependencies=[Depends(exigeToken)])
-async def eventos(
+def eventos(
     tipo: str | None = None,
     limite: int | None = Query(default=None, ge=1),
     antesDe: datetime | None = Query(default=None, description="paginação: ts da última linha"),
@@ -265,7 +270,7 @@ async def eventos(
 # Rotas da landing page (sem token, e servindo menos)
 # ---------------------------------------------------------------------------
 @app.get("/v1/publico/resumo", tags=["público"], dependencies=[Depends(portaPublica)])
-async def resumoPublico() -> dict:
+def resumoPublico() -> dict:
     """Quantas mensagens de cada tipo, e quando foi a última.
 
     Mostra que o robô existe e está vivo sem contar onde ele está.
@@ -299,7 +304,7 @@ async def resumoPublico() -> dict:
 
 
 @app.get("/v1/publico/trajeto", tags=["público"], dependencies=[Depends(portaPublica)])
-async def trajetoPublico(limite: int | None = Query(default=200, ge=1, le=500)) -> dict:
+def trajetoPublico(limite: int | None = Query(default=200, ge=1, le=500)) -> dict:
     """O percurso recente, com a precisão reduzida.
 
     ~11 metros de resolução: dá para ver o robô andando pelo campus, e não dá
@@ -319,7 +324,7 @@ async def trajetoPublico(limite: int | None = Query(default=200, ge=1, le=500)) 
 
 
 @app.get("/v1/publico/saude", tags=["público"], dependencies=[Depends(portaPublica)])
-async def saudePublica() -> dict:
+def saudePublica() -> dict:
     """A saúde do Pi mais recente — temperatura, CPU, memória, disco, rede.
 
     Servida sem token porque nada aqui diz onde o robô está nem é segredo (ao
