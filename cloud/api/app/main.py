@@ -309,13 +309,13 @@ def resumoPublico() -> dict:
     com o histórico e com o número de pessoas com a página aberta ao mesmo
     tempo; com ele, é uma consulta por minuto e pronto.
     """
-    guardado = cacheResumo.obter()
-    if guardado is not None:
-        return guardado
+    return cacheResumo.buscar(montarResumo)
 
+
+def montarResumo() -> dict:
     linhas = banco.consultar(*consultas.resumo())
     agora = consultas.agora()
-    resposta = {
+    return {
         "gerado_em": iso(agora),
         "tipos": [
             {
@@ -328,8 +328,6 @@ def resumoPublico() -> dict:
             for tipo, total, ultima, demo in linhas
         ],
     }
-    cacheResumo.guardar(resposta)
-    return resposta
 
 
 @app.get("/v1/publico/trajeto", tags=["público"], dependencies=[Depends(portaPublica)])

@@ -112,6 +112,50 @@ class TestCacheCurto(unittest.TestCase):
         cache.guardar({"tipos": []})
         self.assertIsNone(cache.obter())
 
+    def testFalhaServeOUltimoENaoRepeteAConsulta(self):
+        from app.seguranca import CacheCurto
+
+        cache = CacheCurto(60.0)
+        self.assertEqual(cache.buscar(lambda: "bom"), "bom")
+        cache.gravadoEm -= 61.0
+        chamadas = []
+
+        def falhar():
+            chamadas.append(1)
+            raise RuntimeError("estourou o tempo")
+
+        self.assertEqual([cache.buscar(falhar) for _ in range(4)], ["bom"] * 4)
+        self.assertEqual(len(chamadas), 1)
+        cache.falhouEm -= 61.0
+        self.assertEqual(cache.buscar(lambda: "novo"), "novo")
+
+    def testQuemChegaDuranteAConsultaRecebeOValorVencido(self):
+        from app.seguranca import CacheCurto
+
+        cache = CacheCurto(60.0)
+        cache.guardar("velho")
+        cache.gravadoEm -= 61.0
+        # A consulta de dentro acontece enquanto a de fora ainda não terminou.
+        vistos = []
+        cache.buscar(lambda: vistos.append(cache.buscar(lambda: "outra")) or "novo")
+        self.assertEqual(vistos, ["velho"])
+        self.assertEqual(cache.obter(), "novo")
+
+    def testFalhaSemValorNenhumDevolveOErroSemRepetir(self):
+        from app.seguranca import CacheCurto
+
+        cache = CacheCurto(60.0)
+        chamadas = []
+
+        def falhar():
+            chamadas.append(1)
+            raise RuntimeError("estourou o tempo")
+
+        for _ in range(3):
+            with self.assertRaises(RuntimeError):
+                cache.buscar(falhar)
+        self.assertEqual(len(chamadas), 1)
+
     def testOValorVenceComOTempo(self):
         from app import seguranca
 
