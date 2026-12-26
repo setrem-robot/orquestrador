@@ -87,6 +87,22 @@ def esperar(condicao, limite: float) -> bool:
     return False
 
 
+def esperarEscoar(contar, total: int, parada: float = 30, teto: float = 600) -> int:
+    """Espera a fila enquanto ela anda; para se nada novo chegar em `parada` s.
+
+    Perder mensagem e gravar devagar são defeitos diferentes: um prazo curto e
+    fixo os confundiria.
+    """
+    inicio = mudou = time.time()
+    antes = contar()
+    while antes < total and time.time() - mudou < parada and time.time() - inicio < teto:
+        time.sleep(0.5)
+        agora = contar()
+        if agora != antes:
+            antes, mudou = agora, time.time()
+    return antes
+
+
 def marcas(tipo: str) -> list:
     return [e["dados"].get("marca") for e in eventos(tipo, 200)]
 
@@ -216,10 +232,12 @@ def provarQuedaDaNuvem() -> None:
         return sql("SELECT count(*), count(DISTINCT payload->>'marca') FROM telemetria "
                    f"WHERE tipo = 'queda' AND payload->>'marca' LIKE '{lote}-%'")
 
-    esperar(lambda: gravadas()[1] == FILA, 90)
+    esperarEscoar(lambda: gravadas()[1], FILA)
+    levou = time.time() - inicio
     linhas, distintas = gravadas()
     r.anotar(CORPO, distintas == FILA, "telemetria feita sem a nuvem sobe quando ela volta",
-             f"{distintas} de {FILA} em {time.time() - inicio:.0f} s; {linhas - distintas} repetidas")
+             f"{distintas} de {FILA} em {levou:.0f} s, {distintas / levou:.0f} por segundo; "
+             f"{linhas - distintas} repetidas")
 
 
 def provarQuedaDoBanco() -> None:
@@ -228,7 +246,8 @@ def provarQuedaDoBanco() -> None:
     voltou = esperar(lambda: pedir("/api/saude", None)[0] == 200, 60)
     publicar("queda", json.dumps({"ts": time.time(), "marca": marca}).encode())
     chegou = esperar(lambda: marca in marcas("queda"), 30)
-    r.anotar(NUVEM, voltou and chegou, "banco reiniciado: API e ingestor voltam sozinhos")
+    r.anotar(NUVEM, voltou and chegou, "banco reiniciado: API e ingestor voltam sozinhos",
+             f"API {'voltou' if voltou else 'não voltou'}; mensagem nova {'gravada' if chegou else 'não gravada em 30 s'}")
 
 
 def main() -> None:

@@ -85,7 +85,8 @@ esperando() { "$@" & wait $!; }
 # Uma homologação por vez: os nomes dos contêineres são fixos.
 exec 8>>/var/tmp/atlas-homolog.trava
 flock -n 8 || { echo "já há uma homologação rodando" >&2; exit 1; }
-# A trava da máquina, dividida com o resto da equipe, vale só para build e suítes.
+# A trava da máquina, dividida com o resto da equipe, vale até o fim: as provas
+# medem tempo, e o disco ocupado por outro trabalho as faria reprovar.
 TRAVA="$RAIZ/../.pesado"
 [[ -e "$TRAVA" ]] || TRAVA=/dev/null
 exec 9>>"$TRAVA"
@@ -206,7 +207,6 @@ echo "==> Ambiente"
 AMBIENTE=true
 esperando etapa ambiente isolado ambiente || { AMBIENTE=false; FALHAS+=(ambiente); }
 
-flock -u 9
 if $AMBIENTE; then
     # Só agora, sem as suítes: aqui se mede tempo de parada.
     echo "==> Comando: Bluetooth (simulado) até o motor (simulado)"
