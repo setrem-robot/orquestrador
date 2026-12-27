@@ -57,6 +57,7 @@ class TestAjustarPi(unittest.TestCase):
             "PATH": f"{falsos}:{os.environ['PATH']}",
             "BOOT_DIR": str(self.boot),
             "ESTADO_DIR": str(self.raiz / "estado"),
+            "RC_LOCAL": str(self.raiz / "rc.local"),
             "UNITS": str(self.units),
             "REGISTRO": str(self.registro),
             "DEPENDEM": "mosquitto.service ollama.service roboteye-update.service",
@@ -132,6 +133,25 @@ class TestAjustarPi(unittest.TestCase):
         saida = self.rodar(DEPENDEM="mosquitto.service montar-nas.service")
         self.assertIn("montar-nas.service", saida)
         self.assertEqual((self.units / ESPERA).read_text(), "enabled\n")
+
+    def testComoOPiEstavaEm26DeDezembro(self):
+        # rc-local.service é a de fábrica do Debian: sem /etc/rc.local, não roda.
+        dependem = ("mosquitto.service ollama.service rc-local.service "
+                    "robo-telemetria.service roboteye-update.service")
+        self.cmdline.write_text(CMDLINE.strip())  # sem quebra de linha no fim
+        self.rodar(DEPENDEM=dependem)
+        self.assertEqual((self.units / ESPERA).read_text(), "disabled\n")
+        self.assertEqual(self.cmdline.read_text(), CMDLINE.strip() + " cgroup_enable=memory\n")
+
+    def testRcLocalSoSeguraAEsperaSeForExecutavel(self):
+        rcLocal = self.raiz / "rc.local"
+        rcLocal.write_text("#!/bin/sh\n")
+        rcLocal.chmod(0o755)
+        self.assertIn("rc-local.service", self.rodar(DEPENDEM="rc-local.service"))
+        self.assertEqual((self.units / ESPERA).read_text(), "enabled\n")
+        rcLocal.chmod(0o644)
+        self.rodar(DEPENDEM="rc-local.service")
+        self.assertEqual((self.units / ESPERA).read_text(), "disabled\n")
 
     def testArquivoDeBootEstranhoNaoETocado(self):
         for texto in ("", "root=a\nroot=b\n", "quiet\n", f"cgroup_disable=memory {CMDLINE}"):

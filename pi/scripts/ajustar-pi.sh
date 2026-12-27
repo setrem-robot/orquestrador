@@ -31,6 +31,7 @@ set -euo pipefail
 
 BOOT="${BOOT_DIR:-/boot/firmware}"
 ESTADO="${ESTADO_DIR:-/var/lib/ajustar-pi}"
+RC_LOCAL="${RC_LOCAL:-/etc/rc.local}"
 DESFAZER="$ESTADO/desfazer.sh"
 CARGA="dtparam=rtc_bbat_vchg=3000000"
 
@@ -108,6 +109,9 @@ echo "2. Espera da rede no boot"
 dependem="$(systemctl show -p WantedBy -p RequiredBy -p Before --value network-online.target \
     | tr ' ' '\n' | grep . | grep -v '^shutdown.target$' | sort -u || true)"
 estranhos="$(grep -vE "$CONHECIDOS" <<< "$dependem" | grep . || true)"
+# A unit rc-local vem de fábrica no Debian e só roda se este arquivo for
+# executável. Se for, não dá para saber o que ele faz sem rede.
+[ -x "$RC_LOCAL" ] || estranhos="$(grep -vx 'rc-local.service' <<< "$estranhos" || true)"
 echo "  esperam a rede: $(tr '\n' ' ' <<< "${dependem:-ninguém}")"
 if [ -n "$estranhos" ]; then
     pulado "não sei se estes aguentam subir sem rede:" $estranhos
