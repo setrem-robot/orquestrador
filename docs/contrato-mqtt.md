@@ -199,6 +199,12 @@ mais tempo, do serviço `telemetria` (`pi/services/telemetria/`). Ele publica
 só existe para o histórico e não tem consumidor local, então mandá-la ao tópico
 espelhado a leva à nuvem pela bridge mesmo com o roteador fora do ar.
 
+Ao ligar, o Pi pode estar com a hora do último desligamento. O serviço guarda as
+medidas até o NTP acertar o relógio, por no máximo 2 min, e as publica com o `ts`
+corrigido. Sem NTP no prazo, saem com a hora que o Pi tem e o campo opcional
+`"ts_confirmado": false`; sem o campo, a hora foi conferida ou o Pi não usa o
+`systemd-timesyncd`.
+
 A **conversa** (`escuta` e `ia`) segue o mesmo caminho, publicada pela cara
 (`RobotEye`, atlas_ai_v2 #43): só números e o nome do modelo, nunca o que foi
 dito. O ingestor grava pelo último segmento do tópico e a API não tem lista fixa

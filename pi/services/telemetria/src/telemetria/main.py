@@ -21,8 +21,14 @@ reconectar, é o Mosquitto local com `persistence` + fila grande + bridge
 `ts` vai no payload: o ingestor grava por ele, então o que sobe atrasado entra
 no banco na hora em que foi medido, não na hora em que chegou.
 
+**A hora pode estar errada ao ligar.** Sem bateria no relógio, o Pi sobe com a
+data do último desligamento até o NTP acertar. As medidas desse intervalo ficam
+na memória e saem com a hora em que foram feitas. Passado o prazo sem NTP, saem
+com a hora que o Pi tem e `ts_confirmado: false`.
+
 Configuração por variáveis de ambiente:
     TELEMETRIA_INTERVALO_S   (default 30; entre publicações)
+    TELEMETRIA_ESPERA_RELOGIO_S (default 120; 0 publica sem esperar o NTP)
     TELEMETRIA_WIFI_IFACE    (default wlan0)
     VCGENCMD                 (default vcgencmd; caminho do binário)
     MQTT_HOST                (default 127.0.0.1)
@@ -53,6 +59,7 @@ logger = logging.getLogger("telemetria")
 
 SERVICO = "telemetria"
 INTERVALO_S = float(os.environ.get("TELEMETRIA_INTERVALO_S", "30"))
+ESPERA_RELOGIO_S = float(os.environ.get("TELEMETRIA_ESPERA_RELOGIO_S", "120"))
 WIFI_IFACE = os.environ.get("TELEMETRIA_WIFI_IFACE", "wlan0")
 VCGENCMD = os.environ.get("VCGENCMD", "vcgencmd")
 MQTT_HOST = os.environ.get("MQTT_HOST", "127.0.0.1")
@@ -61,6 +68,10 @@ HEARTBEAT_INTERVALO_S = float(os.environ.get("HEARTBEAT_INTERVALO_S", "10"))
 
 TOPICO = topics.telemetria("sistema")
 
+#: O systemd-timesyncd cria a pasta ao subir e o arquivo `synchronized` ao acertar
+#: a hora. As duas coisas somem a cada boot.
+TIMESYNC = "/run/systemd/timesync"
+
 parar = False
 
 
@@ -68,6 +79,11 @@ def tratarSinal(signum, frame) -> None:
     global parar
     logger.info("Sinal %s recebido; encerrando com elegância...", signum)
     parar = True
+
+
+def relogioCerto() -> bool:
+    """O NTP já acertou a hora? Sem timesyncd não há como saber: vale a do sistema."""
+    return not os.path.isdir(TIMESYNC) or os.path.exists(f"{TIMESYNC}/synchronized")
 
 
 def lerArquivo(caminho: str) -> str:
@@ -188,6 +204,21 @@ def main() -> None:
     nucleosAnterior: dict[str, tuple[int, int]] = {}
     proximoHeartbeat = 0.0
     proximaPublicacao = 0.0
+    # (monotonic da medida, payload) à espera da hora certa.
+    pendentes: list[tuple[float, dict]] = []
+    certo = False
+    limite = time.monotonic() + ESPERA_RELOGIO_S
+
+    def publicarPendentes() -> None:
+        for medidoEm, payload in pendentes:
+            payload["ts"] = time.time() - (time.monotonic() - medidoEm)
+            if not certo:
+                payload["ts_confirmado"] = False
+            # QoS 1: é o que faz a bridge GUARDAR e reenviar o que não subiu
+            # enquanto a nuvem estava fora de alcance. Sem retain: cada
+            # medida é um instante do histórico, não um "último estado".
+            mqttSvc.publishJson(TOPICO, payload, qos=1, retain=False)
+        pendentes.clear()
 
     try:
         while not parar:
@@ -203,10 +234,7 @@ def main() -> None:
 
             if agora >= proximaPublicacao:
                 payload, nucleosAnterior = coletar(nucleosAnterior)
-                # QoS 1: é o que faz a bridge GUARDAR e reenviar o que não subiu
-                # enquanto a nuvem estava fora de alcance. Sem retain: cada
-                # medida é um instante do histórico, não um "último estado".
-                mqttSvc.publishJson(TOPICO, payload, qos=1, retain=False)
+                pendentes.append((agora, payload))
                 thr = payload["throttled"]
                 logger.info(
                     "saúde: temp=%s°C cpu=%s%% freq=%sMHz mem=%s%% %s",
@@ -218,10 +246,15 @@ def main() -> None:
                 )
                 proximaPublicacao = agora + INTERVALO_S
 
+            certo = certo or relogioCerto()
+            if certo or agora >= limite:
+                publicarPendentes()
+
             # Passo curto: mantém o loop responsivo ao heartbeat e à parada,
             # sem depender do intervalo (que pode ser longo).
             time.sleep(0.5)
     finally:
+        publicarPendentes()
         mqttSvc.stop()
 
 

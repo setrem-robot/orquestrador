@@ -69,6 +69,7 @@ if [[ -z "${ULTIMOS}" ]]; then
     echo "    A saúde do Pi vem do robo-telemetria; GPS, motores e Wi-Fi, do"
     echo "    robo-orquestrador:"
     echo "      systemctl status robo-telemetria robo-orquestrador"
+    echo "    Ligou agora e sem rede? A saúde espera a hora certa por até 2 min."
 else
     echo "${ULTIMOS}" | sed 's/^/    /'
 fi

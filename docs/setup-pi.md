@@ -136,6 +136,7 @@ Você deve ver o `orquestrador` republicar em `robo/motores/comando`.
 | `MOTORES_BACKEND`       | `auto` (`stepper` na unit) | motores |
 | `VELOCIDADE_PADRAO`     | `60`           | motores            |
 | `WIFI_IFACE`            | `wlan0`        | wifi               |
+| `TELEMETRIA_ESPERA_RELOGIO_S` | `120`    | telemetria         |
 | `MQTT_HOST`             | `127.0.0.1`    | todos              |
 | `MQTT_PORT`             | `1883`         | todos              |
 | `HEARTBEAT_INTERVALO_S` | `10`           | todos              |
