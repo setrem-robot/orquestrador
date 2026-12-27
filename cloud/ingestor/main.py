@@ -57,9 +57,21 @@ PG_CONNINFO = make_conninfo(
     dbname=os.environ.get("PGDATABASE", "robo"),
 )
 
-INSERT_SQL = (
-    "INSERT INTO telemetria (ts, tipo, topico, payload) VALUES (%s, %s, %s, %s)"
-)
+# O broker entrega de novo o que foi gravado e não deu tempo de confirmar, e as
+# retidas a cada conexão. Igual em tudo é a mesma leitura; mesmo `ts` com payload
+# diferente são duas. Não é um índice único porque ele não pode ser criado num
+# banco que já tem repetidas. Só vale para quem carimba o `ts`: sem ele, o horário
+# é o da chegada, e cada entrega tem o seu.
+INSERT_SQL = """
+    INSERT INTO telemetria (ts, tipo, topico, payload)
+    SELECT %(ts)s::timestamptz, %(tipo)s::text, %(topico)s::text, %(payload)s::jsonb
+    WHERE NOT EXISTS (
+        SELECT 1 FROM telemetria
+        WHERE ts = %(ts)s::timestamptz
+          AND topico = %(topico)s::text
+          AND payload = %(payload)s::jsonb
+    )
+"""
 
 #: Faixa de `ts` em que dá para acreditar. Antes dela é relógio que nunca foi
 #: acertado; depois, relógio adiantado, e a leitura passaria por "a última" até
@@ -108,7 +120,7 @@ def timestampDoPayload(payload: dict) -> datetime:
     return datetime.now(tz=timezone.utc)
 
 
-def registroDaMensagem(message: mqtt.MQTTMessage) -> tuple | None:
+def registroDaMensagem(message: mqtt.MQTTMessage) -> dict | None:
     """A linha a gravar, ou None se a mensagem não serve."""
     try:
         payload = json.loads(message.payload.decode("utf-8"))
@@ -119,12 +131,12 @@ def registroDaMensagem(message: mqtt.MQTTMessage) -> tuple | None:
     if not isinstance(payload, dict):
         logger.warning("Payload ignorado (não é objeto) em %s.", message.topic)
         return None
-    return (
-        timestampDoPayload(payload),
-        tipoDoTopico(message.topic),
-        message.topic,
-        json.dumps(payload),
-    )
+    return {
+        "ts": timestampDoPayload(payload),
+        "tipo": tipoDoTopico(message.topic),
+        "topico": message.topic,
+        "payload": json.dumps(payload),
+    }
 
 
 def culpaDaMensagem(exc: psycopg.Error) -> bool:
@@ -197,7 +209,7 @@ class Ingestor:
             if sessao == self.sessao:
                 self.client.ack(message.mid, message.qos)
 
-    def gravar(self, registros: list[tuple]) -> None:
+    def gravar(self, registros: list[dict]) -> None:
         """Volta quando está tudo no disco, menos o que o banco recusou."""
         while True:
             try:
@@ -209,7 +221,7 @@ class Ingestor:
                 if culpaDaMensagem(exc):
                     if len(registros) == 1:
                         logger.error(
-                            "Mensagem recusada pelo banco em %s: %s", registros[0][2], exc
+                            "Mensagem recusada pelo banco em %s: %s", registros[0]["topico"], exc
                         )
                         return
                     break

@@ -140,6 +140,15 @@ acontece. O caminho inteiro foi montado para sobreviver a uma queda:
 O ingestor só confirma a mensagem ao broker depois de gravá-la. Com fila, grava
 até 20 de uma vez; com o banco fora, espera, e a fila fica guardada no broker.
 
+Mensagem entregue de novo não vira linha repetida: o ingestor não grava o que já
+está no banco com o mesmo `ts`, tópico e conteúdo. Isso exige que quem publica
+carimbe o `ts`. As repetidas de antes continuam lá; para contá-las, sem apagar:
+
+```sql
+SELECT coalesce(sum(n - 1), 0) AS a_mais
+FROM (SELECT count(*) AS n FROM telemetria GROUP BY ts, topico, payload) t;
+```
+
 O tamanho dessa fila é a única coisa que precisa de decisão, e o padrão do
 Mosquitto não serve: 1000 mensagens são cerca de **dezessete minutos** de queda
 no ritmo atual (~2 msg/s somando GPS, motores, bateria e Wi-Fi). Passando disso,

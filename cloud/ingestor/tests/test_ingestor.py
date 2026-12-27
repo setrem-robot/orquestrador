@@ -8,7 +8,9 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
@@ -34,13 +36,13 @@ class ConexaoFalsa:
     def __init__(self, erro: Exception | None = None, recusa: str | None = None) -> None:
         self.erro = erro
         self.recusa = recusa
-        self.gravados: list[tuple] = []
+        self.gravados: list[dict] = []
         self.commits = 0
         self.fechada = False
 
     @contextmanager
     def transaction(self):
-        self.pendentes: list[tuple] = []
+        self.pendentes: list[dict] = []
         yield
         self.gravados += self.pendentes
         self.commits += 1
@@ -53,7 +55,7 @@ class ConexaoFalsa:
         if self.erro:
             raise self.erro
         for registro in registros:
-            if self.recusa and self.recusa in registro[3]:
+            if self.recusa and self.recusa in registro["payload"]:
                 raise psycopg.errors.InvalidTextRepresentation(self.recusa)
             self.pendentes.append(registro)
 
@@ -129,7 +131,7 @@ class TestLote(IngestorBase):
         for _ in range(3):
             alvo.processar(alvo.proximoLote())
         self.assertEqual(conexao.commits, 3)
-        self.assertEqual([json.loads(r[3])["n"] for r in conexao.gravados], list(range(45)))
+        self.assertEqual([json.loads(r["payload"])["n"] for r in conexao.gravados], list(range(45)))
         self.assertEqual(self.confirmadas, list(range(1, 46)))
 
     def testLoteNaoPassaDoQueOBrokerEntregaSemConfirmacao(self):
@@ -149,7 +151,7 @@ class TestLote(IngestorBase):
         alvo = self.montar(conexao)
         self.chegar(alvo, {"n": 0}, b'{"n": NaN}', {"n": 2}, b"{", {"n": 4})
         alvo.processar(alvo.proximoLote())
-        self.assertEqual([json.loads(r[3])["n"] for r in conexao.gravados], [0, 2, 4])
+        self.assertEqual([json.loads(r["payload"])["n"] for r in conexao.gravados], [0, 2, 4])
         self.assertFalse(conexao.fechada)
         # A inválida também: sem confirmação ela voltaria a cada conexão.
         self.assertEqual(self.confirmadas, [1, 2, 3, 4, 5])
@@ -176,6 +178,40 @@ class TestLote(IngestorBase):
         alvo.processar(alvo.proximoLote())
         self.assertEqual(len(conexao.gravados), 2)
         self.assertEqual(self.confirmadas, [2])
+
+
+class TestRepetida(unittest.TestCase):
+    """O INSERT de verdade, num SQLite: só a sintaxe do Postgres é trocada.
+
+    O SQLite compara o payload como texto; o Postgres, como JSONB.
+    """
+
+    def gravar(self, *mensagens: tuple[str, dict]) -> int:
+        banco = sqlite3.connect(":memory:")
+        self.addCleanup(banco.close)
+        banco.execute("CREATE TABLE telemetria (ts, tipo, topico, payload)")
+        sql = re.sub(r"%\((\w+)\)s", r":\1", re.sub(r"::\w+", "", ingestor.INSERT_SQL))
+        for topico, payload in mensagens:
+            registro = ingestor.registroDaMensagem(
+                SimpleNamespace(topic=topico, payload=json.dumps(payload).encode())
+            )
+            banco.execute(sql, registro | {"ts": registro["ts"].isoformat()})
+        return banco.execute("SELECT count(*) FROM telemetria").fetchone()[0]
+
+    def testEntregueDeNovoNaoRepete(self):
+        leitura = ("robo/telemetria/gps", {"ts": time.time(), "lat": -27.7})
+        self.assertEqual(self.gravar(leitura, leitura, leitura), 1)
+
+    def testMesmoInstanteComOutroConteudoFica(self):
+        ts = time.time()
+        self.assertEqual(
+            self.gravar(
+                ("robo/telemetria/gps", {"ts": ts, "lat": 1}),
+                ("robo/telemetria/gps", {"ts": ts, "lat": 2}),
+                ("robo/telemetria/gps2", {"ts": ts, "lat": 1}),
+            ),
+            3,
+        )
 
 
 class TestThread(unittest.TestCase):
@@ -228,7 +264,7 @@ class TestHorario(IngestorBase):
     def gravado(self, payload) -> float:
         conexao = ConexaoFalsa()
         self.receber(self.montar(conexao), payload)
-        return conexao.gravados[0][0].timestamp()
+        return conexao.gravados[0]["ts"].timestamp()
 
     def testValeOHorarioDoRobo(self):
         # Inclusive o que ficou horas na fila da bridge e subiu atrasado.
