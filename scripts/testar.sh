@@ -5,6 +5,8 @@
 #   ./scripts/testar.sh            tudo
 #   ./scripts/testar.sh pi         só os serviços do Raspberry Pi
 #   ./scripts/testar.sh api        só a API da nuvem
+#   ./scripts/testar.sh ingestor   só o ingestor e os scripts da nuvem
+#   ./scripts/testar.sh site       só as páginas
 #
 # NÃO INSTALA NADA NA SUA MÁQUINA. Tudo roda dentro de um container Python
 # descartável, com o repositório montado. Isso existe por dois motivos:
@@ -39,44 +41,90 @@ command -v docker >/dev/null 2>&1 || {
 } >&2
 
 FALHOU=0
+LOGS="$(mktemp -d)"
+trap 'rm -rf "${LOGS}"' EXIT
+# `-a`: pega também o container que ainda está sendo criado.
+trap 'docker ps -aq --filter "name=atlas-homolog-suite-.*-$$" | xargs -r docker rm -f >/dev/null; exit 130' INT TERM
+
+# O repositório entra só para leitura e é copiado lá dentro: o container roda
+# como root, e o que ele gravasse aqui você não conseguiria apagar.
+# TESTAR_PIP_CACHE: volume opcional do Docker, para não baixar tudo de novo.
+rodar() {
+    local nome="$1" imagem="$2" roteiro="$3"
+    docker run --rm --name "atlas-homolog-suite-${nome}-$$" -v "${RAIZ}":/repo:ro \
+        ${TESTAR_PIP_CACHE:+-v "${TESTAR_PIP_CACHE}":/root/.cache/pip} \
+        "${imagem}" bash -c '
+            set -eo pipefail
+            mkdir /w; cd /repo; cp -r pi cloud site scripts /w; cd /w
+            instalar() { pip install -q --no-compile --root-user-action=ignore --disable-pip-version-check "$@"; }
+            falhou=0
+            # suite <pasta>: roda os testes dela e segue, para uma falha não
+            # esconder as outras. Pasta sem testes e teste pulado reprovam: aqui
+            # tem tudo o que eles pedem, então sumir teste é defeito.
+            suite() {
+                echo "--- $1 ---"
+                if [ ! -d "$1/tests" ]; then echo "SEM TESTES: $1"; falhou=1; return; fi
+                (cd "$1" && timeout 300 python -m pytest -q -rs -o faulthandler_timeout=60 tests) \
+                    | tee /tmp/saida || falhou=1
+                if grep -q "^SKIPPED" /tmp/saida; then echo "TESTE PULADO: $1"; falhou=1; fi
+            }
+            '"${roteiro}"'
+            exit $falhou'
+}
 
 # --- serviços do Pi ---------------------------------------------------------
-# Um container só para os dois: `_common` é dependência de ambos, e instalá-la
-# duas vezes seria dobrar o tempo por nada.
+# O mosquitto é para o teste que sobe a configuração do robô num broker real;
+# sem ele esse teste seria pulado.
 testar_pi() {
-    passo "Serviços do Raspberry Pi"
-    docker run --rm -v "${RAIZ}/pi/services":/w -w /w "${IMAGEM}" sh -c '
-        set -e
-        pip install -q --root-user-action=ignore --disable-pip-version-check -e ./_common pytest
-        for s in motores orquestrador gps wifi serial_ingestor; do
-            [ -d "$s/tests" ] || continue
-            pip install -q --root-user-action=ignore --disable-pip-version-check -e "./$s"
-            echo "--- $s ---"
-            (cd "$s" && python -m pytest -q)
-        done
-    ' && ok "serviços do Pi" || { falha "serviços do Pi"; FALHOU=1; }
+    rodar pi "${IMAGEM}" '
+        apt-get update -qq
+        apt-get install -y -qq --no-install-recommends mosquitto >/dev/null 2>&1
+        instalar -e pi/services/_common pytest
+        for s in motores orquestrador gps wifi telemetria; do instalar -e "pi/services/$s"; done
+        for s in _common motores orquestrador gps wifi telemetria; do suite "pi/services/$s"; done
+        suite pi/scripts'
 }
 
 # --- API da nuvem -----------------------------------------------------------
+# `requirements-dev.txt` e não `requirements.txt` + pytest: a suíte usa o
+# `TestClient` do FastAPI, que precisa de um cliente HTTP que a API não usa.
 testar_api() {
-    passo "API da nuvem"
-    docker run --rm -v "${RAIZ}/cloud/api":/w -w /w "${IMAGEM}" sh -c '
-        set -e
-        # `requirements-dev.txt` e não `requirements.txt` + pytest: a suíte usa
-        # o `TestClient` do FastAPI, que é construído sobre o `httpx` — e o
-        # `httpx` não é dependência de rodar a API, só de testá-la. Sem ele,
-        # `tests/test_cabecalhos.py` falha já na coleta.
-        pip install -q --root-user-action=ignore --disable-pip-version-check -r requirements-dev.txt
-        python -m pytest -q tests/
-    ' && ok "API da nuvem" || { falha "API da nuvem"; FALHOU=1; }
+    rodar api "${IMAGEM}" 'instalar -r cloud/api/requirements-dev.txt; suite cloud/api'
+}
+
+testar_ingestor() {
+    rodar ingestor "${IMAGEM}" '
+        instalar -r cloud/ingestor/requirements.txt pytest
+        suite cloud/ingestor
+        suite cloud/scripts'
+}
+
+testar_site() {
+    rodar site node:22-slim '
+        for t in scripts/testar-site.mjs scripts/testar-completo.mjs; do
+            echo "--- $t ---"; node "$t" || falhou=1
+        done'
 }
 
 case "${ALVO}" in
-    tudo) testar_pi; testar_api ;;
-    pi)   testar_pi ;;
-    api)  testar_api ;;
-    *)    echo "alvo desconhecido: ${ALVO} (use: tudo | pi | api)" >&2; exit 1 ;;
+    tudo) PARTES=(pi api ingestor site) ;;
+    pi|api|ingestor|site) PARTES=("${ALVO}") ;;
+    *)    echo "alvo desconhecido: ${ALVO} (use: tudo | pi | api | ingestor | site)" >&2; exit 1 ;;
 esac
+
+# Uma não depende da outra: rodam ao mesmo tempo, e cada saída sai inteira.
+declare -A TAREFA
+for parte in "${PARTES[@]}"; do
+    "testar_${parte}" >"${LOGS}/${parte}" 2>&1 &
+    TAREFA[${parte}]=$!
+done
+for parte in "${PARTES[@]}"; do
+    passo "${parte}"
+    codigo=0
+    wait "${TAREFA[${parte}]}" || codigo=$?
+    cat "${LOGS}/${parte}"
+    if [[ ${codigo} -eq 0 ]]; then ok "${parte}"; else falha "${parte}"; FALHOU=1; fi
+done
 
 echo
 if [[ ${FALHOU} -eq 0 ]]; then

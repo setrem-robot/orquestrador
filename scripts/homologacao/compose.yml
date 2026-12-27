@@ -1,0 +1,48 @@
+# Usado SEMPRE por cima de cloud/docker-compose.yml, nunca sozinho.
+# Só tira o que impediria a homologação de conviver com outra nuvem na mesma
+# máquina (nomes e portas fixos) e acrescenta o Pi. Broker com senha, banco,
+# ingestor, API e Caddy são os da VM. O túnel fica fora: perfil `tunel`.
+services:
+  mosquitto:
+    container_name: !reset null
+    ports: !reset []
+  timescaledb:
+    container_name: !reset null
+    ports: !reset []
+    # Só espera mais: aqui o disco é dividido com o resto. tempos.py mostra quanto
+    # levou e avisa quando a VM, com os limites dela, teria dado por perdido.
+    healthcheck:
+      start_period: 180s
+  ingestor:
+    container_name: !reset null
+  api:
+    container_name: !reset null
+    healthcheck:
+      timeout: 30s
+      start_period: 180s
+  caddy:
+    container_name: !reset null
+  cloudflared:
+    container_name: !reset null
+
+  # O Raspberry Pi: Debian 13 e Python 3.13, com broker, serviços do corpo e
+  # ponte BLE no mesmo loopback, como no robô.
+  pi:
+    build:
+      context: ${HOMOLOG_FERRAMENTAS:?}
+      dockerfile: pi.Dockerfile
+      target: pi
+    init: true
+    volumes:
+      - ${HOMOLOG_FERRAMENTAS:?}:/homologacao:ro
+      - ${HOMOLOG_ORQUESTRADOR:?}:/fontes/orquestrador:ro
+      - ${HOMOLOG_ROBOTEYE:?}:/fontes/RobotEye:ro
+      - pip_cache:/root/.cache/pip
+    environment:
+      MQTT_USERNAME: ${MQTT_USERNAME:?}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?}
+
+volumes:
+  pip_cache:
+    external: true
+    name: atlas-homolog-pip

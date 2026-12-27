@@ -246,7 +246,14 @@ lógica pura.
 ```bash
 # tudo de uma vez, sem instalar nada na sua máquina
 ./scripts/testar.sh
+
+# corpo, nuvem e cara juntos, com broker, banco, API e Caddy de verdade
+./scripts/homologar.sh          # --help mostra as opções
 ```
+
+O segundo junta as branches em memória, monta tudo em contêineres e leva um
+comando do Bluetooth (simulado) até o motor (simulado) e a telemetria até a API.
+No fim ele lista o que só o robô comprova.
 
 Ou cada frente separada, se preferir:
 
