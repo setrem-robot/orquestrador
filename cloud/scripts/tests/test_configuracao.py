@@ -56,5 +56,28 @@ class TestBanco(unittest.TestCase):
             self.assertIn(f"/docker-entrypoint-initdb.d/{arquivo.name}:ro", compose)
 
 
+# `scripts/testar.sh` não copia `.github` para o container: lá isto não existe.
+if (RAIZ / ".github").is_dir():
+
+    class TestDependabot(unittest.TestCase):
+        def setUp(self) -> None:
+            texto = (RAIZ / ".github/dependabot.yml").read_text()
+            self.blocos: dict[str, set[str]] = {}
+            for bloco in texto.split("- package-ecosystem: ")[1:]:
+                nome = bloco.split('"')[1]
+                self.blocos.setdefault(nome, set()).update(re.findall(r'"(/[^"]*)"', bloco))
+
+        def testCobreTudoOQueANuvemInstala(self):
+            for nome, arquivo in (("pip", "requirements.txt"), ("docker", "Dockerfile")):
+                pastas = {f"/{p.parent.relative_to(RAIZ)}" for p in (RAIZ / "cloud").rglob(arquivo)}
+                self.assertTrue(pastas)
+                self.assertLessEqual(pastas, self.blocos.get(nome, set()), nome)
+
+        def testActionsSoSeHouverWorkflow(self):
+            # Sem workflow, o Dependabot falha toda semana por não achar o que ler.
+            ha = any((RAIZ / ".github").glob("workflows/*.y*ml"))
+            self.assertEqual("github-actions" in self.blocos, ha)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,14 +4,17 @@
 # importa aqui, quando uma versão em uso tem falha de segurança conhecida. Sem
 # isto, uma CVE numa biblioteca ficaria invisível até alguém tropeçar nela.
 #
-# Este repositório tem Python em três lugares (a API e os serviços do Pi), mais
-# as imagens do Docker Compose e as próprias GitHub Actions. Cada bloco abaixo é
-# um desses ecossistemas.
+# Este repositório tem Python na nuvem e nos serviços do Pi, mais as imagens do
+# Docker Compose e dos Dockerfiles. Cada bloco abaixo é um desses ecossistemas.
+# Não há bloco `github-actions` porque não há workflow: sem nada para ler, ele
+# falha toda semana. Ao criar o primeiro, acrescente o bloco.
 version: 2
 updates:
-  # --- API da nuvem (requirements.txt) ---
+  # --- API e ingestor da nuvem (requirements.txt) ---
   - package-ecosystem: "pip"
-    directory: "/cloud/api"
+    directories:
+      - "/cloud/api"
+      - "/cloud/ingestor"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
@@ -40,9 +43,11 @@ updates:
     commit-message:
       prefix: "deps"
 
-  # --- as próprias GitHub Actions, se um dia houver workflows ---
-  - package-ecosystem: "github-actions"
-    directory: "/"
+  # --- imagem base dos Dockerfiles da nuvem ---
+  - package-ecosystem: "docker"
+    directories:
+      - "/cloud/api"
+      - "/cloud/ingestor"
     schedule:
       interval: "weekly"
     commit-message:
