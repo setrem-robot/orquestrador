@@ -56,13 +56,18 @@ services:
     volumes:
       - timescaledb_data:/var/lib/postgresql/data
       # Scripts em initdb.d rodam só na PRIMEIRA subida (volume vazio).
-      - ./timescaledb/init:/docker-entrypoint-initdb.d:ro
+      # Um a um, e não a pasta: montá-la por cima esconderia os scripts da
+      # própria imagem, entre eles o que ajusta o Postgres à memória da máquina.
+      - ./timescaledb/init/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./timescaledb/init/02_usuario_leitura.sh:/docker-entrypoint-initdb.d/02_usuario_leitura.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${PGUSER:-robo} -d ${PGDATABASE:-robo}"]
+      # Pela rede (-h), como a API e o ingestor. Na criação do banco sobe antes um
+      # servidor provisório, só no socket local: sem o -h ele já passava por pronto.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${PGUSER:-robo} -d ${PGDATABASE:-robo}"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 120s
 
   ingestor:
     build: ./ingestor

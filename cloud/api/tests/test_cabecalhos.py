@@ -36,6 +36,11 @@ class TestCabecalhosDeSeguranca(unittest.TestCase):
         self.assertIn("max-age", r.headers.get("Strict-Transport-Security", ""))
         self.assertEqual(r.headers.get("X-Frame-Options"), "DENY")
 
+    def testNaoHaPaginaQueACspDeixariaEmBranco(self) -> None:
+        for rota in ("/docs", "/redoc"):
+            self.assertEqual(self.cliente.get(rota).status_code, 404, rota)
+        self.assertEqual(self.cliente.get("/openapi.json").status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

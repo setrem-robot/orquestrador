@@ -12,7 +12,16 @@
 	handle {
 		root * /srv/atlas
 		encode zstd gzip
-		header Cache-Control "no-cache"
+		header {
+			Cache-Control "no-cache"
+			# O site só carrega o que é dele, o Leaflet e as imagens do mapa.
+			# Recurso novo de fora entra aqui, senão o navegador o bloqueia.
+			Content-Security-Policy "default-src 'none'; script-src 'self' https://unpkg.com/leaflet@1.9.4/; style-src 'self' https://unpkg.com/leaflet@1.9.4/; img-src 'self' data: https://unpkg.com/leaflet@1.9.4/ https://tile.openstreetmap.org; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+			X-Frame-Options "DENY"
+			X-Content-Type-Options "nosniff"
+			# Não use no-referrer: o OpenStreetMap recusa mapa sem o Referer.
+			Referrer-Policy "strict-origin-when-cross-origin"
+		}
 		file_server {
 			hide *.md
 		}

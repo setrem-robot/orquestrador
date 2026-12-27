@@ -72,6 +72,22 @@ free -m                                         # memória livre na VM
 Com a fila cheia, o broker pode chegar a uns 80 MB de memória (estimativa).
 Confira na coluna `available` do `free -m` se a VM tem essa folga.
 
+### Memória do banco
+
+Num banco **novo**, a imagem ajusta o Postgres à memória da máquina na primeira
+subida. Um banco que já existe continua como está. Para ajustá-lo, guarde o
+`postgresql.conf`, veja o que mudaria e só então aplique:
+
+```bash
+docker exec timescaledb sh -c 'cp "$PGDATA/postgresql.conf" "$PGDATA/postgresql.conf.antes"'
+docker exec timescaledb sh -c 'timescaledb-tune --dry-run --yes --conf-path "$PGDATA/postgresql.conf"'
+docker exec timescaledb sh -c 'timescaledb-tune --quiet --yes --conf-path "$PGDATA/postgresql.conf"'
+docker compose restart timescaledb
+```
+
+O ajuste reserva cerca de um quarto da memória. Se a VM tem outros serviços,
+limite com `--memory 2GB`, por exemplo.
+
 ## 4. Verificação
 
 Publique uma telemetria de teste no broker remoto e confira no banco:
@@ -86,6 +102,47 @@ docker exec -it mosquitto-remote \
 docker exec -it timescaledb \
   psql -U robo -d robo -c "SELECT ts, tipo, payload FROM telemetria ORDER BY ts DESC LIMIT 5;"
 ```
+
+## Cópia de segurança do banco
+
+```bash
+./cloud/scripts/backup-banco.sh              # guarda em cloud/backups, com o sistema no ar
+./cloud/scripts/restaurar-banco.sh cloud/backups/robo-....dump    # ensaio, em robo_restaurado
+```
+
+O backup confere o arquivo antes de apagar cópias velhas e deixa as 14 últimas
+(`GUARDAR=30` muda). Para rodar todo dia às 3h, no `crontab -e` de quem usa o
+Docker:
+
+```
+0 3 * * * /caminho/do/repositorio/cloud/scripts/backup-banco.sh >> /caminho/do/repositorio/cloud/backups/backup.log 2>&1
+```
+
+A cópia fica no mesmo disco do banco: se ele morrer, vão os dois. Leve-a também
+para outra máquina. Ela tem as coordenadas exatas do robô, então o destino
+precisa ser fechado.
+
+A restauração cria um banco **novo** e mostra quantas linhas ele tem; o que está
+em uso não é tocado. Terminado o ensaio, `docker exec timescaledb dropdb -U robo
+robo_restaurado`.
+
+Para o restaurado entrar no lugar do atual (numa VM nova, suba antes só o banco,
+com `docker compose up -d timescaledb`):
+
+```bash
+cd cloud
+docker compose stop ingestor api
+docker exec -i timescaledb psql -U robo -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('robo', 'robo_restaurado');
+ALTER DATABASE robo RENAME TO robo_antigo;
+ALTER DATABASE robo_restaurado RENAME TO robo;
+SQL
+docker compose restart timescaledb
+docker compose up -d ingestor api
+```
+
+O que o robô mandar nesse meio-tempo espera no broker. O `robo_antigo` fica
+guardado até você apagá-lo.
 
 ## Estrutura da tabela
 
@@ -136,6 +193,18 @@ acontece. O caminho inteiro foi montado para sobreviver a uma queda:
    `ts` do payload — e não o instante em que a mensagem chegou —, então o que
    subiu com três horas de atraso entra no banco **na hora certa**. Não há nada
    a reenviar à mão, e o gráfico não ganha um degrau falso.
+
+O ingestor só confirma a mensagem ao broker depois de gravá-la. Com fila, grava
+até 20 de uma vez; com o banco fora, espera, e a fila fica guardada no broker.
+
+Mensagem entregue de novo não vira linha repetida: o ingestor não grava o que já
+está no banco com o mesmo `ts`, tópico e conteúdo. Isso exige que quem publica
+carimbe o `ts`. As repetidas de antes continuam lá; para contá-las, sem apagar:
+
+```sql
+SELECT coalesce(sum(n - 1), 0) AS a_mais
+FROM (SELECT count(*) AS n FROM telemetria GROUP BY ts, topico, payload) t;
+```
 
 O tamanho dessa fila é a única coisa que precisa de decisão, e o padrão do
 Mosquitto não serve: 1000 mensagens são cerca de **dezessete minutos** de queda

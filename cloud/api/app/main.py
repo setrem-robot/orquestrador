@@ -76,6 +76,10 @@ app = FastAPI(
     description="Leitura do histórico do robô Atlas (Engenharia de Computação, Setrem).",
     version="1.0.0",
     lifespan=cicloDeVida,
+    # As páginas /docs e /redoc puxam script de outro site, e a CSP abaixo o
+    # bloqueia: só abririam em branco. A descrição segue em /openapi.json.
+    docs_url=None,
+    redoc_url=None,
 )
 
 
