@@ -103,6 +103,47 @@ docker exec -it timescaledb \
   psql -U robo -d robo -c "SELECT ts, tipo, payload FROM telemetria ORDER BY ts DESC LIMIT 5;"
 ```
 
+## Cópia de segurança do banco
+
+```bash
+./cloud/scripts/backup-banco.sh              # guarda em cloud/backups, com o sistema no ar
+./cloud/scripts/restaurar-banco.sh cloud/backups/robo-....dump    # ensaio, em robo_restaurado
+```
+
+O backup confere o arquivo antes de apagar cópias velhas e deixa as 14 últimas
+(`GUARDAR=30` muda). Para rodar todo dia às 3h, no `crontab -e` de quem usa o
+Docker:
+
+```
+0 3 * * * /caminho/do/repositorio/cloud/scripts/backup-banco.sh >> /caminho/do/repositorio/cloud/backups/backup.log 2>&1
+```
+
+A cópia fica no mesmo disco do banco: se ele morrer, vão os dois. Leve-a também
+para outra máquina. Ela tem as coordenadas exatas do robô, então o destino
+precisa ser fechado.
+
+A restauração cria um banco **novo** e mostra quantas linhas ele tem; o que está
+em uso não é tocado. Terminado o ensaio, `docker exec timescaledb dropdb -U robo
+robo_restaurado`.
+
+Para o restaurado entrar no lugar do atual (numa VM nova, suba antes só o banco,
+com `docker compose up -d timescaledb`):
+
+```bash
+cd cloud
+docker compose stop ingestor api
+docker exec -i timescaledb psql -U robo -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('robo', 'robo_restaurado');
+ALTER DATABASE robo RENAME TO robo_antigo;
+ALTER DATABASE robo_restaurado RENAME TO robo;
+SQL
+docker compose restart timescaledb
+docker compose up -d ingestor api
+```
+
+O que o robô mandar nesse meio-tempo espera no broker. O `robo_antigo` fica
+guardado até você apagá-lo.
+
 ## Estrutura da tabela
 
 ```sql

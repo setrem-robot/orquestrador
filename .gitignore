@@ -246,3 +246,6 @@ __marimo__/
 # Credenciais do túnel Cloudflare (o config.yml é versionado; estas não).
 cloud/cloudflared/*.json
 cloud/cloudflared/cert.pem
+
+# Cópias do banco (backup-banco.sh) e do site (publicar-site.sh).
+cloud/backups/
