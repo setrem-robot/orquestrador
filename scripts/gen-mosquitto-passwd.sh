@@ -20,11 +20,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CFG_DIR="$ROOT/cloud/mosquitto/config"
 mkdir -p "$CFG_DIR"
 
-# -c cria/zera o arquivo; -b recebe a senha por argumento (batch).
+# -c cria o arquivo e apaga o que houver nele: só na primeira vez. Depois, os
+# outros usuários ficam. -b recebe a senha por argumento (batch).
+CRIAR=()
+[ -f "$CFG_DIR/passwd" ] || CRIAR=(-c)
 docker run --rm \
   -v "$CFG_DIR:/cfg" \
   eclipse-mosquitto:2 \
-  mosquitto_passwd -c -b /cfg/passwd "$USUARIO" "$SENHA"
+  mosquitto_passwd "${CRIAR[@]}" -b /cfg/passwd "$USUARIO" "$SENHA"
 
 chmod 644 "$CFG_DIR/passwd"
 
