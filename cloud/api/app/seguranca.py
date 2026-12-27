@@ -17,6 +17,7 @@ from __future__ import annotations
 import hmac
 import logging
 import os
+import threading
 import time
 from collections import defaultdict, deque
 
@@ -71,6 +72,9 @@ class CacheCurto:
         self.validade = validadeS
         self.valor: object | None = None
         self.gravadoEm = 0.0
+        self.falhouEm = float("-inf")
+        self.erro: Exception | None = None
+        self.cadeado = threading.Lock()
 
     def obter(self):
         if self.valor is None or time.monotonic() - self.gravadoEm >= self.validade:
@@ -80,6 +84,35 @@ class CacheCurto:
     def guardar(self, valor) -> None:
         self.valor = valor
         self.gravadoEm = time.monotonic()
+
+    def buscar(self, consultar):
+        """O valor guardado, ou o de `consultar()`: uma consulta por vez.
+
+        Se ela falha, vale o último valor (ou o erro, se não há nenhum) e só se
+        tenta de novo passada a validade: a consulta que estoura o tempo é a
+        cara, e repeti-la a cada visita é o que derrubaria a VM.
+        """
+        # Já há alguém consultando e existe um valor, mesmo vencido: serve esse, em
+        # vez de prender uma thread esperando.
+        if not self.cadeado.acquire(blocking=self.valor is None):
+            return self.valor
+        try:
+            valor = self.obter()
+            if valor is not None:
+                return valor
+            if time.monotonic() - self.falhouEm >= self.validade:
+                try:
+                    self.guardar(consultar())
+                    return self.valor
+                except Exception as exc:
+                    self.falhouEm = time.monotonic()
+                    self.erro = exc
+                    logger.warning("consulta guardada falhou: %s", exc)
+            if self.valor is None:
+                raise self.erro
+            return self.valor
+        finally:
+            self.cadeado.release()
 
 
 def tokenConfigurado() -> bool:
@@ -101,7 +134,8 @@ def tokenConfere(cabecalho: str | None) -> bool:
         return False
     if not cabecalho or not cabecalho.startswith("Bearer "):
         return False
-    return hmac.compare_digest(cabecalho[7:].strip(), TOKEN)
+    # Em bytes: com `str` o `compare_digest` levanta TypeError se houver acento.
+    return hmac.compare_digest(cabecalho[7:].strip().encode(), TOKEN.encode())
 
 
 def arredondarCoordenada(valor: float | None) -> float | None:
@@ -123,6 +157,7 @@ class Limitador:
         self.teto = teto
         self.janela = janelaS
         self.batidas: dict[str, deque[float]] = defaultdict(deque)
+        self.limpoEm = float("-inf")
 
     def permitir(self, chave: str) -> bool:
         agora = time.monotonic()
@@ -138,7 +173,9 @@ class Limitador:
         fila.append(agora)
         # Sem isto o dicionário cresceria para sempre num serviço exposto à
         # internet: cada IP que passa uma vez deixaria uma fila vazia atrás.
-        if len(self.batidas) > 5000:
+        # Uma vez por janela: a cada pedido, a varredura pesaria mais que ele.
+        if len(self.batidas) > 5000 and agora - self.limpoEm >= self.janela:
+            self.limpoEm = agora
             self.esquecerOciosos(agora)
         return True
 

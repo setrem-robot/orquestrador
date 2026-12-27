@@ -51,6 +51,27 @@ Na primeira subida o TimescaleDB executa `timescaledb/init/01_schema.sql`, que
 cria a hypertable `telemetria`. O ingestor espera o banco ficar saudável
 (`depends_on` + healthcheck) antes de começar a gravar.
 
+### Atualizar uma VM que já roda
+
+Antes de tudo, **traga o código novo** para a VM (`git pull` na raiz do
+repositório): sem isso, os comandos abaixo só sobem de novo a versão antiga.
+
+O `up -d` não percebe que o `mosquitto.conf` mudou, e o contêiner no ar pode
+continuar vendo o arquivo antigo: é preciso **recriar o broker**. O código do ingestor vai dentro da
+imagem: é preciso **reconstruí-la**. Nesta ordem, para a sessão persistente do
+ingestor já existir quando a bridge do Pi voltar a entregar a fila:
+
+```bash
+cd cloud
+docker compose up -d --build --no-deps ingestor
+docker compose logs --tail 20 ingestor          # espere "assinando robo/telemetria/#"
+docker compose up -d --force-recreate --no-deps mosquitto
+free -m                                         # memória livre na VM
+```
+
+Com a fila cheia, o broker pode chegar a uns 80 MB de memória (estimativa).
+Confira na coluna `available` do `free -m` se a VM tem essa folga.
+
 ## 4. Verificação
 
 Publique uma telemetria de teste no broker remoto e confira no banco:
@@ -119,10 +140,11 @@ acontece. O caminho inteiro foi montado para sobreviver a uma queda:
 O tamanho dessa fila é a única coisa que precisa de decisão, e o padrão do
 Mosquitto não serve: 1000 mensagens são cerca de **dezessete minutos** de queda
 no ritmo atual (~2 msg/s somando GPS, motores, bateria e Wi-Fi). Passando disso,
-o Mosquitto descarta as mais antigas em silêncio — e o buraco só aparece
+o Mosquitto descarta as mensagens novas em silêncio — e o buraco só aparece
 semanas depois, na consulta. Por isso `pi/mosquitto/config/mosquitto.conf` sobe
 o limite para 100 mil mensagens (~14 horas) com teto de 32 MiB, que é o que
-protege o cartão SD.
+protege o cartão SD. O broker da nuvem usa os mesmos dois limites, para guardar
+essa fila inteira enquanto o ingestor não volta.
 
 Para ver de que lado está o problema, no Pi:
 
@@ -227,7 +249,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO robo_leitura
 ```bash
 cd cloud
 docker compose up -d --build api
-curl http://127.0.0.1:8000/saude
+curl http://127.0.0.1:8088/api/saude    # pelo Caddy (CADDY_PORT no .env)
 ```
 
 Resposta esperada:
@@ -253,12 +275,11 @@ landing page é o Caddy, não o painel: ele corta o prefixo `/api` e repassa à
 API (a raiz do domínio fica livre para o site). Assim a rota é revisável no
 Git, e a URL do app é sempre `https://SEU_DOMINIO/api`.
 
-As credenciais do túnel (um `.json` e o `cert.pem`) ficam em `cloudflared/`,
-**fora do git**. Cria-se uma vez, na máquina que tiver um navegador:
+A credencial do túnel (um `.json`) fica em `cloudflared/`, **fora do git**. Cria-se uma vez, na máquina que tiver um navegador:
 
 ```bash
-# Autoriza a zona (abre o navegador). Numa VM headless, rode isto no seu PC
-# e copie o cert.pem gerado para ~/.cloudflared/ da VM.
+# Autoriza a zona (abre o navegador) e gera o cert.pem. Rode tudo isto no seu
+# PC: o cert.pem permite criar e apagar túneis da zona, e não vai para a VM.
 cloudflared tunnel login
 
 # Cria o túnel (gera o <uuid>.json) e aponta o DNS para ele.
@@ -266,10 +287,10 @@ cloudflared tunnel create atlas-api
 cloudflared tunnel route dns atlas-api atlas.kerlonr.com.br
 ```
 
-Depois, ponha o `<uuid>.json`, o `cert.pem` e ajuste o `tunnel:`/
-`credentials-file:` do `cloudflared/config.yml` com esse UUID. As credenciais
-precisam ser legíveis pelo usuário do container (`chmod 644 cloudflared/*.json
-cloudflared/cert.pem`). Então:
+Depois, copie só o `<uuid>.json` para o `cloudflared/` da VM e ajuste o
+`tunnel:`/`credentials-file:` do `cloudflared/config.yml` com esse UUID. O
+`.json` precisa ser legível pelo usuário do container (`chmod 644
+cloudflared/*.json`). Então:
 
 ```bash
 docker compose --profile tunel up -d
@@ -289,7 +310,7 @@ O hostname existe no DNS mas nenhum conector o serve. Confira que o
 docker compose logs cloudflared | grep -c 'Registered tunnel connection'   # espera 4
 ```
 
-Zero: veja se ele leu as credenciais (`permission denied` no log = arquivo sem
+Zero: veja se ele leu a credencial (`permission denied` no log = arquivo sem
 leitura para o usuário do container; `chmod 644`). Se o DNS aponta para outro
 túnel, refaça o `route dns` com `--overwrite-dns`.
 
@@ -324,7 +345,7 @@ Todas as de `/v1/` exigem `Authorization: Bearer $API_TOKEN`.
 
 ```bash
 TOKEN=$(grep ^API_TOKEN cloud/.env | cut -d= -f2)
-curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/v1/estado | jq
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8088/api/v1/estado | jq
 ```
 
 `intervalo` aceita `1m`, `5m`, `15m`, `1h`, `6h`, `1d`. É lista fechada porque

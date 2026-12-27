@@ -3,7 +3,8 @@
 -- ------------------------------------------------------------
 -- Executado AUTOMATICAMENTE pelo entrypoint da imagem na PRIMEIRA
 -- inicialização do banco (quando o volume de dados está vazio).
--- Para reaplicar, derrube o volume: `docker compose down -v`.
+-- Num banco que já existe, aplique a mudança à mão com o psql. NÃO use
+-- `docker compose down -v` na VM: ele apaga todo o histórico.
 -- ============================================================
 
 -- A extensão TimescaleDB já vem na imagem timescale/timescaledb; só ativamos.

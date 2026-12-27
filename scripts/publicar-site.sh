@@ -17,23 +17,35 @@ sudo -v
 sudo docker run --rm -v "$preparado/Caddyfile:/etc/caddy/Caddyfile:ro" \
   caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 
+# O compose do repositório monta a pasta ao lado de `cloud`; a instalação mais
+# antiga, a de dentro dela. Os arquivos vão para a que o Caddy realmente serve.
+if grep -qF -- '- ../site:/srv/atlas' "$cloud/docker-compose.yml"; then
+  destino="$(dirname "$cloud")/site"
+else
+  destino="$cloud/site"
+fi
+if test "$preparado/site" -ef "$destino"; then
+  echo "O diretório preparado é o próprio site instalado; use uma cópia." >&2
+  exit 1
+fi
+
 backup="$cloud/backups/site-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$backup"
 cp "$cloud/docker-compose.yml" "$backup/docker-compose.yml"
 cp "$cloud/caddy/Caddyfile" "$backup/Caddyfile"
-if test -d "$cloud/site"; then cp -a "$cloud/site" "$backup/site"; fi
+if test -d "$destino"; then cp -a "$destino" "$backup/site"; fi
 
 restaurar() {
   echo "Publicação incompleta; restaurando a configuração anterior. Backup: $backup" >&2
   cp "$backup/docker-compose.yml" "$cloud/docker-compose.yml"
   cp "$backup/Caddyfile" "$cloud/caddy/Caddyfile"
-  if test -d "$backup/site"; then cp -a "$backup/site/." "$cloud/site/"; fi
+  if test -d "$backup/site"; then cp -a "$backup/site/." "$destino/"; fi
   (cd "$cloud" && sudo docker compose up -d --no-deps --force-recreate caddy) || true
 }
 trap restaurar ERR
 
-mkdir -p "$cloud/site"
-cp -a "$preparado/site/." "$cloud/site/"
+mkdir -p "$destino"
+cp -a "$preparado/site/." "$destino/"
 cp "$preparado/Caddyfile" "$cloud/caddy/Caddyfile"
 python3 - "$cloud/docker-compose.yml" <<'PY'
 from pathlib import Path
@@ -42,7 +54,7 @@ p = Path(sys.argv[1])
 s = p.read_text()
 anchor = '      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro'
 mount = '      - ./site:/srv/atlas:ro'
-if mount not in s:
+if mount not in s and '- ../site:/srv/atlas' not in s:
     if s.count(anchor) != 1:
         raise SystemExit('Montagem do Caddy mudou; revisar compose antes de publicar.')
     s = s.replace(anchor, anchor + '\n' + mount)

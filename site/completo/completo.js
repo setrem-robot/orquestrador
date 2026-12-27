@@ -12,7 +12,7 @@
   const CHAVE = 'atlas_token';
   const HIST = 500; // eventos por tipo (teto da API)
   const SVGNS = 'http://www.w3.org/2000/svg';
-  const CORES = ['#46ebff', '#7bb8ff', '#ffcf6b', '#ff9f9f', '#c9a3ff', '#8bd3c7'];
+  const CORES = ['#04c9fd', '#ffcf6b', '#c9a3ff', '#ff9f9f', '#8bd3c7', '#7bb8ff'];
 
   const el = id => document.getElementById(id);
   const NOMES = {sistema: 'Saúde do Pi', gps: 'GPS', motores: 'Motores', bateria: 'Bateria', wifi: 'Wi-Fi'};
@@ -63,7 +63,7 @@
   }
 
   // ---- utilidades ------------------------------------------------------
-  const nofim = v => Number.isFinite(Number(v)) ? Number(v) : null;
+  const nofim = v => v !== null && Number.isFinite(Number(v)) ? Number(v) : null; // Number(null) daria 0
   const fixo = (v, c = 0) => nofim(v) === null ? null : Number(v).toFixed(c);
   const caminho = (obj, rota) => rota.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
   function idade(seg) {
@@ -188,15 +188,18 @@
     const memp = nofim(mem.uso_pct);
     const pct = nofim(bat.percentual);
 
-    cont.append(tileVital({geral: true, rotulo: 'Estado geral', valor: gtxt, estado: ge, nota}));
-    cont.append(tileVital({rotulo: 'Temperatura', valor: fixo(temp, 1) ?? '—', unidade: '°C', estado: temp == null ? 'neutro' : temp > 78 ? 'critico' : temp > 70 ? 'atencao' : 'bom', spark: serie(evSis, 'temperatura_c'), nota: thr ? (thr.ok ? 'sem throttling' : 'throttling!') : null}));
-    cont.append(tileVital({rotulo: 'CPU', valor: fixo(uso) ?? '—', unidade: '%', estado: uso == null ? 'neutro' : uso > 90 ? 'atencao' : 'bom', spark: serie(evSis, 'cpu.uso_pct'), nota: cpu.freq_mhz ? cpu.freq_mhz + ' MHz' : null}));
-    cont.append(tileVital({rotulo: 'Memória', valor: fixo(memp) ?? '—', unidade: '%', estado: memp == null ? 'neutro' : memp > 90 ? 'atencao' : 'bom', spark: serie(evSis, 'memoria.uso_pct'), nota: Number.isFinite(mem.disponivel_mb) ? mem.disponivel_mb.toLocaleString('pt-BR') + ' MB livres' : null}));
+    cont.append(tileVital({demo: !!d.demo, geral: true, rotulo: 'Estado geral', valor: gtxt, estado: ge, nota}));
+    cont.append(tileVital({demo: !!d.demo, rotulo: 'Temperatura', valor: fixo(temp, 1) ?? '—', unidade: '°C', estado: temp == null ? 'neutro' : temp > 78 ? 'critico' : temp > 70 ? 'atencao' : 'bom', spark: serie(evSis, 'temperatura_c'), nota: thr ? (thr.ok ? 'sem throttling' : 'throttling!') : null}));
+    cont.append(tileVital({demo: !!d.demo, rotulo: 'CPU', valor: fixo(uso) ?? '—', unidade: '%', estado: uso == null ? 'neutro' : uso > 90 ? 'atencao' : 'bom', spark: serie(evSis, 'cpu.uso_pct'), nota: cpu.freq_mhz ? cpu.freq_mhz + ' MHz' : null}));
+    cont.append(tileVital({demo: !!d.demo, rotulo: 'Memória', valor: fixo(memp) ?? '—', unidade: '%', estado: memp == null ? 'neutro' : memp > 90 ? 'atencao' : 'bom', spark: serie(evSis, 'memoria.uso_pct'), nota: Number.isFinite(mem.disponivel_mb) ? mem.disponivel_mb.toLocaleString('pt-BR') + ' MB livres' : null}));
     cont.append(tileVital({rotulo: 'Bateria', valor: fixo(pct, 0) ?? '—', unidade: '%', estado: pct == null ? 'neutro' : pct < 15 ? 'critico' : pct < 30 ? 'atencao' : 'bom', spark: serie(evBat, 'percentual'), demo: !!bat.demo, nota: fixo(bat.tensao_v, 2) !== null ? fixo(bat.tensao_v, 2) + ' V' : null}));
-    cont.append(tileVital({rotulo: 'Ligado', valor: tempoLigado(d.uptime_s), estado: 'neutro', nota: cpu.governor || null}));
+    cont.append(tileVital({demo: !!d.demo, rotulo: 'Ligado', valor: tempoLigado(d.uptime_s), estado: 'neutro', nota: cpu.governor || null}));
 
-    const ids = Object.values(itens).map(idadeDe).filter(Number.isFinite);
-    const novo = ids.length ? Math.min(...ids) : NaN;
+    const maisNova = lista => { const ids = lista.map(idadeDe).filter(Number.isFinite); return ids.length ? Math.min(...ids) : NaN; };
+    const todos = Object.values(itens);
+    const real = maisNova(todos.filter(i => !(i && i.dados && i.dados.demo)));
+    if (!(real < 120) && maisNova(todos) < 120) { estadoConexao('parado', 'só demonstração'); return; }
+    const novo = Number.isFinite(real) ? real : maisNova(todos);
     estadoConexao(Number.isFinite(novo) && novo < 120 ? 'vivo' : 'parado', Number.isFinite(novo) ? 'telemetria ' + idade(novo) : 'sem horário');
   }
 
@@ -204,6 +207,7 @@
   function desenharPi(item) {
     const d = (item && item.dados) || {};
     const cpu = d.cpu || {}, mem = d.memoria || {}, disco = d.disco || {}, thr = d.throttled, proc = d.processos;
+    el('pi-demo').hidden = !d.demo;
     const det = el('pi-detalhe'); det.replaceChildren();
     const par = (rot, val) => { const li = texto(det, 'li'); texto(li, 'span', 'rotulo', rot); texto(li, 'strong', null, val); };
     par('Frequência', cpu.freq_mhz ? cpu.freq_mhz + ' MHz' : '—');
@@ -233,7 +237,7 @@
 
     const lr = el('s-rede'); lr.replaceChildren();
     const rede = d.rede && typeof d.rede === 'object' ? d.rede : {};
-    const pares = Object.entries(rede);
+    const pares = Object.entries(rede).filter(([, v]) => v);
     if (!pares.length) texto(lr, 'li', 'sem-registro', '—');
     pares.forEach(([nome, v]) => { const li = texto(lr, 'li'); texto(li, 'span', null, nome); texto(li, 'span', 'flag', '↓ ' + v.rx_mb + ' MB · ↑ ' + v.tx_mb + ' MB'); });
     if (proc) { const li = texto(lr, 'li'); texto(li, 'span', null, 'Processos'); texto(li, 'span', 'flag', proc.rodando + ' / ' + proc.total); }
@@ -292,7 +296,7 @@
   // ---- aba: localização (mapa preguiçoso) ------------------------------
   function desenharGpsInfo(item) {
     const d = (item && item.dados) || {};
-    el('gps-demo') && (el('gps-demo').hidden = !d.demo);
+    el('gps-demo').hidden = !d.demo;
     el('g-lat').textContent = fixo(d.lat, 6) ?? '—';
     el('g-lon').textContent = fixo(d.lon, 6) ?? '—';
     el('g-fix').textContent = d.fix ? 'com sinal' : 'sem sinal';
@@ -314,12 +318,14 @@
     mapa.invalidateSize();
     if (camada) mapa.removeLayer(camada);
     const ll = pontos.map(p => [p.lat, p.lon]);
-    const linha = window.L.polyline(ll, {color: '#04a0c9', weight: 4});
-    const ponta = window.L.circleMarker(ll[ll.length - 1], {radius: 7, color: '#08323d', weight: 2, fillColor: '#46ebff', fillOpacity: 1});
-    camada = window.L.layerGroup([linha, ponta]).addTo(mapa);
+    // Contorno escuro: o ciano da marca some sobre o mapa claro.
+    const contorno = window.L.polyline(ll, {color: '#08323d', weight: 8});
+    const linha = window.L.polyline(ll, {color: '#04c9fd', weight: 4});
+    const ponta = window.L.circleMarker(ll[ll.length - 1], {radius: 7, color: '#08323d', weight: 2, fillColor: '#04c9fd', fillOpacity: 1});
+    camada = window.L.layerGroup([contorno, linha, ponta]).addTo(mapa);
     mapa.fitBounds(linha.getBounds(), {padding: [26, 26], maxZoom: 18});
     const ult = Date.parse(pontos[pontos.length - 1].ts);
-    el('g-pontos').textContent = pontos.length + ' posições · precisão total · última ' + (Number.isFinite(ult) ? new Date(ult).toLocaleString('pt-BR') : '—');
+    el('g-pontos').textContent = pontos.length + ' posições' + (pontos.some(p => p.demo) ? ' (com demonstração)' : '') + ' · precisão total · última ' + (Number.isFinite(ult) ? new Date(ult).toLocaleString('pt-BR') : '—');
   }
 
   // ---- carregamento ----------------------------------------------------

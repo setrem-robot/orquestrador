@@ -107,7 +107,7 @@ Veja *O firewall*, logo abaixo, para o porquê.
 
 Não faça nada de diferente: rode o mesmo `--rede` da seção seguinte. Ele
 detecta que o WSL está no modo NAT e, em vez da regra de firewall, cria um
-**encaminhamento de porta** — o Windows escuta na 8000 e repassa para o IP
+**encaminhamento de porta** — o Windows escuta na 8088 e repassa para o IP
 interno do WSL.
 
 Funciona bem, com um porém que morde: **o IP do WSL muda a cada reinício**, e o
@@ -250,15 +250,15 @@ cp .env.example .env          # o da VM, com os campos em branco
 openssl rand -hex 32          # API_TOKEN
 openssl rand -hex 16          # PGPASSWORD
 openssl rand -hex 16          # API_PGPASSWORD
-./scripts/gen-mosquitto-passwd.sh piev 'a-senha-do-broker'
+../scripts/gen-mosquitto-passwd.sh piev 'a-senha-do-broker'
 
 # 3. Suba SEM o compose.local.yml. É esta ausência que muda o ambiente.
 docker compose up -d --build
-curl http://127.0.0.1:8000/saude
+curl http://127.0.0.1:8088/api/saude
 
-# 4. O túnel, com o token criado no painel da Cloudflare:
+# 4. O túnel, com a credencial em cloudflared/ (ver setup-cloud.md, seção 4):
 docker compose --profile tunel up -d
-curl https://api.seudominio.com.br/saude
+curl https://atlas.seudominio.com.br/api/saude
 
 # 5. E o CORS da landing page, que aqui era `*`:
 #    CORS_ORIGENS=https://atlas.seudominio.com.br
@@ -277,7 +277,7 @@ docker compose up -d api
 
 ```bash
 docker compose ps --format '{{.Service}}\t{{.State}}'
-curl -s http://127.0.0.1:8000/saude | grep -o '"publico":[a-z]*'
+curl -s http://127.0.0.1:8088/api/saude | grep -o '"publico":[a-z]*'
 docker compose exec mosquitto mosquitto_sub -t 'robo/telemetria/#' -C 1 -W 5
 ```
 

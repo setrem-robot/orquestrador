@@ -20,6 +20,8 @@ da conexão e o fato de o cursor não mexer mais nisso.
 
 from __future__ import annotations
 
+import importlib
+import os
 import unittest
 from unittest import mock
 
@@ -98,7 +100,25 @@ class TestTetoDeTempo(unittest.TestCase):
         self.assertEqual(executados, ["SELECT 1"])
 
 
+class TestConexaoMorta(unittest.TestCase):
+    def testOPoolTestaAConexaoAntesDeEntregar(self):
+        # Sem isto, o primeiro pedido depois de o Postgres reiniciar dá erro.
+        with mock.patch.object(banco, "ConnectionPool") as pool:
+            banco.Banco()
+        self.assertIs(pool.call_args.kwargs["check"], pool.check_connection)
+
+
 class TestConninfo(unittest.TestCase):
+    SENHA = "tem espaço, 'aspas' e \\ barra"
+
+    def testSenhaComEspacoEAspas(self):
+        from psycopg.conninfo import conninfo_to_dict
+
+        self.addCleanup(importlib.reload, banco)
+        with mock.patch.dict(os.environ, {"PGPASSWORD": self.SENHA}):
+            conninfo = importlib.reload(banco).CONNINFO
+        self.assertEqual(conninfo_to_dict(conninfo)["password"], self.SENHA)
+
     def testTrazOQueOPsycopgPrecisa(self):
         for chave in ("host=", "port=", "user=", "dbname="):
             self.assertIn(chave, banco.CONNINFO)

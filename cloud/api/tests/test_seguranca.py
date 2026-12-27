@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib
 import os
 import unittest
+from unittest import mock
 
 
 def recarregar(**ambiente):
@@ -93,6 +94,18 @@ class TestLimitador(unittest.TestCase):
         self.assertTrue(limitador.permitir("1.2.3.4"))
 
 
+class TestLimitadorComMuitosIps(unittest.TestCase):
+    def testALimpezaNaoRodaACadaPedido(self):
+        from app.seguranca import Limitador
+
+        limitador = Limitador(teto=10, janelaS=60.0)
+        with mock.patch.object(limitador, "esquecerOciosos") as limpar:
+            for i in range(5100):
+                limitador.permitir(f"ip-{i}")
+        self.assertEqual(limpar.call_count, 1)
+
+
+
 class TestCacheCurto(unittest.TestCase):
     """O resumo público é a consulta mais cara servida sem token."""
 
@@ -111,6 +124,50 @@ class TestCacheCurto(unittest.TestCase):
         cache = CacheCurto(0.0)
         cache.guardar({"tipos": []})
         self.assertIsNone(cache.obter())
+
+    def testFalhaServeOUltimoENaoRepeteAConsulta(self):
+        from app.seguranca import CacheCurto
+
+        cache = CacheCurto(60.0)
+        self.assertEqual(cache.buscar(lambda: "bom"), "bom")
+        cache.gravadoEm -= 61.0
+        chamadas = []
+
+        def falhar():
+            chamadas.append(1)
+            raise RuntimeError("estourou o tempo")
+
+        self.assertEqual([cache.buscar(falhar) for _ in range(4)], ["bom"] * 4)
+        self.assertEqual(len(chamadas), 1)
+        cache.falhouEm -= 61.0
+        self.assertEqual(cache.buscar(lambda: "novo"), "novo")
+
+    def testQuemChegaDuranteAConsultaRecebeOValorVencido(self):
+        from app.seguranca import CacheCurto
+
+        cache = CacheCurto(60.0)
+        cache.guardar("velho")
+        cache.gravadoEm -= 61.0
+        # A consulta de dentro acontece enquanto a de fora ainda não terminou.
+        vistos = []
+        cache.buscar(lambda: vistos.append(cache.buscar(lambda: "outra")) or "novo")
+        self.assertEqual(vistos, ["velho"])
+        self.assertEqual(cache.obter(), "novo")
+
+    def testFalhaSemValorNenhumDevolveOErroSemRepetir(self):
+        from app.seguranca import CacheCurto
+
+        cache = CacheCurto(60.0)
+        chamadas = []
+
+        def falhar():
+            chamadas.append(1)
+            raise RuntimeError("estourou o tempo")
+
+        for _ in range(3):
+            with self.assertRaises(RuntimeError):
+                cache.buscar(falhar)
+        self.assertEqual(len(chamadas), 1)
 
     def testOValorVenceComOTempo(self):
         from app import seguranca

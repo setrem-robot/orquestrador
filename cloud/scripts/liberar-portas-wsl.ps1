@@ -37,7 +37,7 @@ $ErrorActionPreference = 'Stop'
 $WslId = '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
 
 $Portas = @(
-    @{ Nome = 'Atlas-API';       Porta = 8000; Descricao = 'API de telemetria — o app lê por aqui' },
+    @{ Nome = 'Atlas-API';       Porta = 8088; Descricao = 'Site e API de telemetria (o app lê em /api)' },
     @{ Nome = 'Atlas-Mosquitto'; Porta = 1883; Descricao = 'Broker MQTT — para apontar o Raspberry Pi para cá' }
 )
 
@@ -170,10 +170,10 @@ if ($Espelhado) {
     Write-Host '    celular.' -ForegroundColor DarkGray
 } else {
     try {
-        $r = Invoke-WebRequest -Uri "http://${ipLan}:8000/saude" -TimeoutSec 8 -UseBasicParsing
-        Write-Host "    [ ok ] http://${ipLan}:8000/saude respondeu $($r.StatusCode)" -ForegroundColor Green
+        $r = Invoke-WebRequest -Uri "http://${ipLan}:8088/api/saude" -TimeoutSec 8 -UseBasicParsing
+        Write-Host "    [ ok ] http://${ipLan}:8088/api/saude respondeu $($r.StatusCode)" -ForegroundColor Green
     } catch {
-        Write-Host "    [falha] http://${ipLan}:8000/saude não respondeu." -ForegroundColor Red
+        Write-Host "    [falha] http://${ipLan}:8088/api/saude não respondeu." -ForegroundColor Red
         Write-Host '    As regras foram criadas; falta o ambiente estar de pé.' -ForegroundColor Yellow
         Write-Host '    No Linux:  ./cloud/scripts/ambiente-local.sh' -ForegroundColor Yellow
     }
@@ -190,7 +190,7 @@ $token = if (Test-Path $envPath) {
 
 Write-Host ''
 Write-Host '  No app, em "Dados do robô" -> engrenagem:' -ForegroundColor Green
-Write-Host "      Endereço:  http://${ipLan}:8000"
+Write-Host "      Endereço:  http://${ipLan}:8088/api"
 Write-Host "      Token:     ${token}"
 Write-Host ''
 Write-Host '  O celular precisa estar no mesmo Wi-Fi que esta máquina.'

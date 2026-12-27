@@ -35,7 +35,8 @@
     return m + 'min';
   }
 
-  const num = (v, casas = 0) => Number.isFinite(Number(v)) ? Number(v).toFixed(casas) : null;
+  // `null` é "não sei": Number(null) daria 0 e a tela mostraria "0.0 °C".
+  const num = (v, casas = 0) => v !== null && Number.isFinite(Number(v)) ? Number(v).toFixed(casas) : null;
 
   function idadeItem(item) {
     const timestamp = Date.parse(item.ultima);
@@ -84,6 +85,9 @@
       const nome = document.createElement('span');
       nome.className = 'nome';
       nome.textContent = nomes[item.tipo] || item.tipo;
+      if (item.demo) {
+        nome.append(Object.assign(document.createElement('span'), {className: 'demo-tag', textContent: 'demonstração'}));
+      }
       const dados = document.createElement('div');
       dados.className = 'valor-sinal';
       const quantidade = document.createElement('div');
@@ -104,7 +108,10 @@
     const maisNovo = idades.length ? Math.min(...idades) : null;
     if (maisNovo === null) estado('parado', 'Registros sem horário disponível');
     else if (maisNovo < 0) estado('parado', 'Há registros com horário adiantado');
-    else if (maisNovo < 120) estado('vivo', 'Telemetria recente');
+    else if (maisNovo < 120) {
+      const real = tipos.some(item => !item.demo && idadeItem(item) !== null && idadeItem(item) < 120);
+      estado(real ? 'vivo' : 'parado', real ? 'Telemetria recente' : 'Só dados de demonstração');
+    }
     else estado('parado', 'Sem sinal recente · último registro ' + idade(maisNovo).toLowerCase());
   }
 
@@ -118,6 +125,7 @@
     el('mapa-vazio').hidden = false;
     el('mapa-vazio-titulo').textContent = titulo;
     el('mapa-vazio-texto').textContent = texto;
+    el('trajeto-demo').hidden = true;
     el('pontos-mapa').textContent = 'Sem trajeto disponível';
   }
 
@@ -134,6 +142,7 @@
     }
     el('mapa-vazio').hidden = true;
     el('mapa').hidden = false;
+    el('trajeto-demo').hidden = !pontos.some(p => p.demo);
     if (!mapa) {
       mapa = window.L.map('mapa', {scrollWheelZoom: false});
       window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -146,11 +155,13 @@
     if (assinatura !== assinaturaTrajeto) {
       if (camada) mapa.removeLayer(camada);
       const caminho = pontos.map(p => [p.lat, p.lon]);
-      const linha = window.L.polyline(caminho, {color: '#04a0c9', weight: 4});
+      // Contorno escuro: o ciano da marca some sobre o mapa claro.
+      const contorno = window.L.polyline(caminho, {color: '#08323d', weight: 8});
+      const linha = window.L.polyline(caminho, {color: '#04c9fd', weight: 4});
       const marcador = window.L.circleMarker(caminho[caminho.length - 1], {
-        radius: 7, color: '#08323d', weight: 2, fillColor: '#46ebff', fillOpacity: 1,
+        radius: 7, color: '#08323d', weight: 2, fillColor: '#04c9fd', fillOpacity: 1,
       });
-      camada = window.L.layerGroup([linha, marcador]).addTo(mapa);
+      camada = window.L.layerGroup([contorno, linha, marcador]).addTo(mapa);
       mapa.fitBounds(linha.getBounds(), {padding: [28, 28], maxZoom: 17});
       assinaturaTrajeto = assinatura;
     }
@@ -170,6 +181,7 @@
 
   function desenharSaude(resp) {
     const d = resp && resp.dados;
+    el('saude-demo').hidden = !(d && d.demo);
     if (!d || typeof d !== 'object') {
       saudeEstado('parado', 'Sem leitura ainda');
       el('s-temp').textContent = el('s-cpu').textContent = el('s-mem').textContent = el('s-uptime').textContent = '—';
@@ -231,7 +243,7 @@
     });
 
     const rede = d.rede && typeof d.rede === 'object' ? d.rede : {};
-    const paresRede = Object.entries(rede);
+    const paresRede = Object.entries(rede).filter(([, v]) => v);
     el('s-rede').textContent = paresRede.length
       ? 'Rede: ' + paresRede.map(([nome, v]) => nome + ' ↓' + v.rx_mb + ' ↑' + v.tx_mb + ' MB').join(' · ')
       : 'Rede: —';

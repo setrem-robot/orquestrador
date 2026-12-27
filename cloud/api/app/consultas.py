@@ -52,6 +52,13 @@ def agora() -> datetime:
     return datetime.now(tz=timezone.utc)
 
 
+def comFuso(momento: datetime | None) -> datetime | None:
+    """Data sem fuso vale como UTC; comparar uma com fuso e outra sem dá erro."""
+    if momento is not None and momento.tzinfo is None:
+        return momento.replace(tzinfo=timezone.utc)
+    return momento
+
+
 def janela(
     desde: datetime | None, ate: datetime | None
 ) -> tuple[datetime, datetime]:
@@ -61,8 +68,8 @@ def janela(
     app mandou o fim antes do início — é endireitada em vez de recusada: o
     resultado é o que a pessoa queria ver de qualquer jeito.
     """
-    fim = ate or agora()
-    inicio = desde or (fim - JANELA_PADRAO)
+    fim = comFuso(ate) or agora()
+    inicio = comFuso(desde) or (fim - JANELA_PADRAO)
     if inicio > fim:
         inicio, fim = fim, inicio
     if fim - inicio > MAX_JANELA:
@@ -86,11 +93,15 @@ def estadoAtual() -> tuple[str, tuple]:
     por (tipo, ts desc) e fica com a primeira linha de cada tipo. Numa
     hypertable com índice em (tipo, ts DESC) — que o schema já cria — é uma
     varredura de índice por tipo, e não uma leitura da tabela inteira.
+
+    O teto de cinco minutos à frente vale para toda consulta de "o último":
+    linha gravada com relógio adiantado não pode esconder as de agora.
     """
     sql = """
         SELECT DISTINCT ON (tipo) tipo, ts, payload
         FROM telemetria
         WHERE ts > now() - INTERVAL '7 days'
+          AND ts <= now() + INTERVAL '5 minutes'
         ORDER BY tipo, ts DESC
     """
     return sql, ()
@@ -121,7 +132,7 @@ def trajeto(
             FROM telemetria
             WHERE tipo = 'gps'
               AND ts BETWEEN %s AND %s
-              AND (payload->>'fix')::boolean IS TRUE
+              AND payload->>'fix' = 'true'
             ORDER BY ts DESC
             LIMIT %s
         ) recentes
@@ -154,6 +165,8 @@ def serie(
     inicio, fim = janela(desde, ate)
     passo = INTERVALOS[intervalo]
     valorSql, existeSql = expressaoCampo(campo)
+    # Texto ou booleano no campo fica de fora, em vez de derrubar o gráfico todo.
+    numericoSql = f"{valorSql} ~ '^-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?$'"
     sql = f"""
         SELECT time_bucket('{passo}', ts) AS instante,
                avg(({valorSql})::double precision) AS valor,
@@ -162,6 +175,7 @@ def serie(
         WHERE tipo = %s
           AND ts BETWEEN %s AND %s
           AND {existeSql}
+          AND {numericoSql}
         GROUP BY instante
         ORDER BY instante ASC
     """
@@ -231,7 +245,7 @@ def eventos(
         parametros.append(tipo)
     if antesDe is not None:
         condicoes.append("ts < %s")
-        parametros.append(antesDe)
+        parametros.append(comFuso(antesDe))
 
     parametros.append(quantos)
     sql = f"""
@@ -249,12 +263,23 @@ def resumo() -> tuple[str, tuple]:
 
     É o que a landing page mostra sem precisar de nenhum dado sensível: dá para
     ver que o robô existe e está vivo sem expor onde ele está.
+
+    `demo` diz se a mais recente é de demonstração. Só ela, buscada pelo índice:
+    olhar o payload de todas leria a tabela inteira do disco.
     """
     sql = """
-        SELECT tipo, count(*) AS total, max(ts) AS ultima
-        FROM telemetria
-        GROUP BY tipo
-        ORDER BY tipo
+        SELECT r.tipo, r.total, r.ultima,
+               (SELECT t.payload->>'demo' = 'true'
+                FROM telemetria t
+                WHERE t.tipo = r.tipo AND t.ts = r.ultima
+                LIMIT 1) AS demo
+        FROM (
+            SELECT tipo, count(*) AS total,
+                   max(ts) FILTER (WHERE ts <= now() + INTERVAL '5 minutes') AS ultima
+            FROM telemetria
+            GROUP BY tipo
+        ) r
+        ORDER BY r.tipo
     """
     return sql, ()
 
@@ -271,6 +296,7 @@ def saudeSistema() -> tuple[str, tuple]:
         SELECT ts, payload
         FROM telemetria
         WHERE tipo = 'sistema'
+          AND ts <= now() + INTERVAL '5 minutes'
         ORDER BY ts DESC
         LIMIT 1
     """

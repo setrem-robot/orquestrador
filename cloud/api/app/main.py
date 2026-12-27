@@ -25,11 +25,13 @@ Configuração por variáveis de ambiente:
 from __future__ import annotations
 
 import logging
+import math
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
 
+import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -48,6 +50,10 @@ banco = Banco()
 #: Teto por IP. Generoso para o app (que atualiza a cada poucos segundos) e
 #: apertado o bastante para uma aba esquecida não derrubar a VM.
 limitador = seguranca.Limitador(teto=120, janelaS=60.0)
+
+#: Cota à parte para quem tem token. Na rede do campus todos saem pelo mesmo IP,
+#: e com uma cota só vinte painéis públicos abertos calavam o app.
+limitadorApp = seguranca.Limitador(teto=120, janelaS=60.0)
 
 #: A resposta do resumo público, guardada por alguns segundos. Ver
 #: `resumo_publico` e `seguranca.CACHE_RESUMO_S`.
@@ -103,6 +109,21 @@ async def cabecalhosDeSeguranca(request: Request, callNext):
         resposta.headers.setdefault(chave, valor)
     return resposta
 
+
+@app.exception_handler(psycopg.OperationalError)
+def bancoIndisponivel(_: Request, exc: psycopg.OperationalError) -> JSONResponse:
+    """Banco fora, pool esgotado ou consulta cortada pelo teto de tempo."""
+    logger.warning("consulta falhou: %s", exc)
+    return JSONResponse({"detail": "banco indisponível; tente em instantes"}, status_code=503)
+
+
+@app.exception_handler(psycopg.DataError)
+def pedidoInvalido(_: Request, exc: psycopg.DataError) -> JSONResponse:
+    """O banco recusou um valor que veio na URL (um NUL no meio, por exemplo)."""
+    logger.warning("valor recusado pelo banco: %s", exc)
+    return JSONResponse({"detail": "parâmetro inválido"}, status_code=400)
+
+
 origens = [o.strip() for o in os.environ.get("CORS_ORIGENS", "").split(",") if o.strip()]
 if origens:
     app.add_middleware(
@@ -141,9 +162,12 @@ def cliente(request: Request) -> str:
 async def exigeToken(
     request: Request, authorization: str | None = Header(default=None)
 ) -> None:
-    if not limitador.permitir(cliente(request)):
+    valido = seguranca.tokenConfere(authorization)
+    # Token errado gasta a cota pública: tentar adivinhar não ganha cota extra.
+    cota = limitadorApp if valido else limitador
+    if not cota.permitir(cliente(request)):
         raise HTTPException(status_code=429, detail="requisições demais; tente em um minuto")
-    if not seguranca.tokenConfere(authorization):
+    if not valido:
         raise HTTPException(status_code=401, detail="token ausente ou inválido")
 
 
@@ -155,10 +179,15 @@ async def portaPublica(request: Request) -> None:
 
 
 # ---------------------------------------------------------------------------
+# As rotas abaixo são `def`, e não `async def`: o psycopg daqui é bloqueante, e
+# numa rota `async` uma consulta lenta para a API inteira, inclusive `/saude`. Com
+# `def` o FastAPI roda cada uma numa thread. Os porteiros acima continuam `async`:
+# rodam todos no mesmo laço, e é isso que dispensa cadeado no limitador.
+# ---------------------------------------------------------------------------
 # Saúde
 # ---------------------------------------------------------------------------
 @app.get("/saude", tags=["saúde"])
-async def saude() -> JSONResponse:
+def saude() -> JSONResponse:
     """Sem token de propósito: é o healthcheck do Docker e do túnel.
 
     Não conta nada sobre o robô — só se esta API consegue falar com o banco.
@@ -179,7 +208,7 @@ async def saude() -> JSONResponse:
 # Rotas do app
 # ---------------------------------------------------------------------------
 @app.get("/v1/estado", tags=["app"], dependencies=[Depends(exigeToken)])
-async def estado() -> dict:
+def estado() -> dict:
     """O último valor de cada tipo de telemetria — o painel do app.
 
     Vem com `idade_s` já calculado. Sem ele, a tela mostraria "bateria 83%" com
@@ -200,7 +229,7 @@ async def estado() -> dict:
 
 
 @app.get("/v1/trajeto", tags=["app"], dependencies=[Depends(exigeToken)])
-async def trajeto(
+def trajeto(
     desde: datetime | None = None,
     ate: datetime | None = None,
     limite: int | None = Query(default=None, ge=1),
@@ -212,7 +241,7 @@ async def trajeto(
 
 
 @app.get("/v1/serie/{tipo}", tags=["app"], dependencies=[Depends(exigeToken)])
-async def serie(
+def serie(
     tipo: str,
     campo: str = Query(
         description="campo numérico do payload; aninhado com pontos, ex.: percentual, cpu.uso_pct",
@@ -242,10 +271,14 @@ async def serie(
 
 
 @app.get("/v1/eventos", tags=["app"], dependencies=[Depends(exigeToken)])
-async def eventos(
+def eventos(
     tipo: str | None = None,
     limite: int | None = Query(default=None, ge=1),
-    antesDe: datetime | None = Query(default=None, description="paginação: ts da última linha"),
+    # O nome na URL é contrato com o app e o site; sem o `alias` ele viraria
+    # `antesDe`, e o FastAPI ignora calado o parâmetro que não conhece.
+    antesDe: datetime | None = Query(
+        default=None, alias="antes_de", description="paginação: ts da última linha"
+    ),
 ) -> dict:
     """As mensagens como chegaram. Feio, e é o que salva uma depuração em campo."""
     linhas = banco.consultar(*consultas.eventos(tipo, limite, antesDe))
@@ -265,7 +298,7 @@ async def eventos(
 # Rotas da landing page (sem token, e servindo menos)
 # ---------------------------------------------------------------------------
 @app.get("/v1/publico/resumo", tags=["público"], dependencies=[Depends(portaPublica)])
-async def resumoPublico() -> dict:
+def resumoPublico() -> dict:
     """Quantas mensagens de cada tipo, e quando foi a última.
 
     Mostra que o robô existe e está vivo sem contar onde ele está.
@@ -276,13 +309,13 @@ async def resumoPublico() -> dict:
     com o histórico e com o número de pessoas com a página aberta ao mesmo
     tempo; com ele, é uma consulta por minuto e pronto.
     """
-    guardado = cacheResumo.obter()
-    if guardado is not None:
-        return guardado
+    return cacheResumo.buscar(montarResumo)
 
+
+def montarResumo() -> dict:
     linhas = banco.consultar(*consultas.resumo())
     agora = consultas.agora()
-    resposta = {
+    return {
         "gerado_em": iso(agora),
         "tipos": [
             {
@@ -290,16 +323,15 @@ async def resumoPublico() -> dict:
                 "total": total,
                 "ultima": iso(ultima),
                 "idade_s": round((agora - ultima).total_seconds(), 1) if ultima else None,
+                "demo": demo is True,
             }
-            for tipo, total, ultima in linhas
+            for tipo, total, ultima, demo in linhas
         ],
     }
-    cacheResumo.guardar(resposta)
-    return resposta
 
 
 @app.get("/v1/publico/trajeto", tags=["público"], dependencies=[Depends(portaPublica)])
-async def trajetoPublico(limite: int | None = Query(default=200, ge=1, le=500)) -> dict:
+def trajetoPublico(limite: int | None = Query(default=200, ge=1, le=500)) -> dict:
     """O percurso recente, com a precisão reduzida.
 
     ~11 metros de resolução: dá para ver o robô andando pelo campus, e não dá
@@ -319,7 +351,7 @@ async def trajetoPublico(limite: int | None = Query(default=200, ge=1, le=500)) 
 
 
 @app.get("/v1/publico/saude", tags=["público"], dependencies=[Depends(portaPublica)])
-async def saudePublica() -> dict:
+def saudePublica() -> dict:
     """A saúde do Pi mais recente — temperatura, CPU, memória, disco, rede.
 
     Servida sem token porque nada aqui diz onde o robô está nem é segredo (ao
@@ -354,12 +386,15 @@ def montarPonto(ts: datetime, payload: dict) -> dict:
         "lon": numero(payload.get("lon")),
         "velocidade_kmh": numero(payload.get("velocidade_kmh")),
         "satelites": payload.get("satelites"),
+        # Dado gerado por `cloud/scripts/`, e não pelo robô: a tela precisa dizer.
+        "demo": payload.get("demo") is True,
     }
 
 
 def numero(valor: Any) -> float | None:
     """Converte com tolerância: o payload é JSON livre e pode trazer texto."""
     try:
-        return float(valor)
-    except (TypeError, ValueError):
+        convertido = float(valor)
+    except (TypeError, ValueError, OverflowError):
         return None
+    return convertido if math.isfinite(convertido) else None

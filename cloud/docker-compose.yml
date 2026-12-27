@@ -16,11 +16,19 @@
 # Copie .env.example para .env e preencha. Veja docs/setup-cloud.md.
 # ============================================================
 
+# Sem teto, o log do Docker cresce até encher o disco, que também guarda o banco.
+x-logs: &logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   mosquitto:
     image: eclipse-mosquitto:2
     container_name: mosquitto-remote
     restart: unless-stopped
+    logging: *logs
     ports:
       - "1883:1883"
     volumes:
@@ -32,6 +40,7 @@ services:
     image: timescale/timescaledb:latest-pg16
     container_name: timescaledb
     restart: unless-stopped
+    logging: *logs
     environment:
       POSTGRES_USER: ${PGUSER:-robo}
       POSTGRES_PASSWORD: ${PGPASSWORD:?defina PGPASSWORD no .env}
@@ -59,6 +68,7 @@ services:
     build: ./ingestor
     container_name: ingestor-cloud
     restart: unless-stopped
+    logging: *logs
     depends_on:
       timescaledb:
         condition: service_healthy
@@ -78,6 +88,7 @@ services:
       PGUSER: ${PGUSER:-robo}
       PGPASSWORD: ${PGPASSWORD:?defina PGPASSWORD no .env}
       PGDATABASE: ${PGDATABASE:-robo}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
   # A peça que faltava para o app conseguir LER o que o robô gravou. Só leitura:
   # quem escreve continua sendo o ingestor, acima.
@@ -85,6 +96,7 @@ services:
     build: ./api
     container_name: api-cloud
     restart: unless-stopped
+    logging: *logs
     depends_on:
       timescaledb:
         condition: service_healthy
@@ -106,6 +118,9 @@ services:
       CORS_ORIGENS: ${CORS_ORIGENS:-}
       PUBLICO_HABILITADO: ${PUBLICO_HABILITADO:-true}
       PRECISAO_GPS_PUBLICA: ${PRECISAO_GPS_PUBLICA:-4}
+      CONFIAR_EM_PROXY: ${CONFIAR_EM_PROXY:-true}
+      CACHE_RESUMO_S: ${CACHE_RESUMO_S:-60}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/saude').status==200 else 1)\""]
       interval: 30s
@@ -126,6 +141,7 @@ services:
     image: caddy:2-alpine
     container_name: caddy-cloud
     restart: unless-stopped
+    logging: *logs
     depends_on:
       api:
         condition: service_started
@@ -154,6 +170,7 @@ services:
     image: cloudflare/cloudflared:latest
     container_name: cloudflared-cloud
     restart: unless-stopped
+    logging: *logs
     profiles: ["tunel"]
     depends_on:
       caddy:

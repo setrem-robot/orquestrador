@@ -98,7 +98,7 @@ def main() -> None:
 
     quantos = semear(argumentos.horas, argumentos.fim)
     print(f"Gravados {quantos} registros cobrindo as últimas {argumentos.horas:g} horas.")
-    print("Confira com:  curl -H 'Authorization: Bearer SEU_TOKEN' localhost:8000/v1/estado")
+    print("Confira com:  curl -H 'Authorization: Bearer SEU_TOKEN' localhost:8088/api/v1/estado")
     print("Para remover: python3 cloud/scripts/semearDemonstracao.py --limpar")
 
 

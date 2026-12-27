@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 
 import paho.mqtt.client as mqtt
 import psycopg
+from psycopg.conninfo import make_conninfo
 
 logging.basicConfig(
     level=os.environ.get("LOG_LEVEL", "INFO"),
@@ -46,17 +47,23 @@ MQTT_USERNAME = os.environ.get("MQTT_USERNAME")
 MQTT_PASSWORD = os.environ.get("MQTT_PASSWORD")
 MQTT_TOPIC = os.environ.get("MQTT_TOPIC", "robo/telemetria/#")
 
-PG_CONNINFO = (
-    f"host={os.environ.get('PGHOST', 'timescaledb')} "
-    f"port={os.environ.get('PGPORT', '5432')} "
-    f"user={os.environ.get('PGUSER', 'robo')} "
-    f"password={os.environ.get('PGPASSWORD', '')} "
-    f"dbname={os.environ.get('PGDATABASE', 'robo')}"
+PG_CONNINFO = make_conninfo(
+    host=os.environ.get("PGHOST", "timescaledb"),
+    port=os.environ.get("PGPORT", "5432"),
+    user=os.environ.get("PGUSER", "robo"),
+    password=os.environ.get("PGPASSWORD", ""),
+    dbname=os.environ.get("PGDATABASE", "robo"),
 )
 
 INSERT_SQL = (
     "INSERT INTO telemetria (ts, tipo, topico, payload) VALUES (%s, %s, %s, %s)"
 )
+
+#: Faixa de `ts` em que dá para acreditar. Antes dela é relógio que nunca foi
+#: acertado; depois, relógio adiantado, e a leitura passaria por "a última" até
+#: a data chegar, escondendo todas as verdadeiras. A folga cobre desvio normal.
+TS_MINIMO = datetime(2025, 1, 1, tzinfo=timezone.utc).timestamp()
+FOLGA_FUTURO_S = 300
 
 
 def conectarBanco() -> psycopg.Connection:
@@ -84,21 +91,23 @@ def timestampDoPayload(payload: dict) -> datetime:
     """Usa o campo 'ts' (epoch em segundos) do payload, se presente e válido.
 
     Preferimos o instante em que o dado foi GERADO no robô; só caímos para o
-    horário de chegada (now) quando o produtor não carimbou o tempo.
+    horário de chegada (now) quando o produtor não carimbou o tempo, ou
+    carimbou um instante impossível.
     """
     ts = payload.get("ts")
-    if isinstance(ts, (int, float)):
-        try:
-            return datetime.fromtimestamp(ts, tz=timezone.utc)
-        except (OverflowError, OSError, ValueError):
-            pass
+    if isinstance(ts, (int, float)) and TS_MINIMO <= ts <= time.time() + FOLGA_FUTURO_S:
+        return datetime.fromtimestamp(ts, tz=timezone.utc)
     return datetime.now(tz=timezone.utc)
 
 
 class Ingestor:
     def __init__(self) -> None:
         self.conn = conectarBanco()
-        self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="ingestor")
+        # Sessão persistente: o broker guarda o que chegar enquanto o ingestor não
+        # voltou. Limpa, a fila que a bridge entrega antes dele se perderia.
+        self.client = mqtt.Client(
+            mqtt.CallbackAPIVersion.VERSION2, client_id="ingestor", clean_session=False
+        )
         if MQTT_USERNAME:
             self.client.username_pw_set(MQTT_USERNAME, MQTT_PASSWORD)
         self.client.reconnect_delay_set(min_delay=1, max_delay=30)
@@ -115,7 +124,9 @@ class Ingestor:
     def onMessage(self, client, userdata, message):
         try:
             payload = json.loads(message.payload.decode("utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        except (ValueError, RecursionError):
+            # ValueError cobre JSON e UTF-8 inválidos e inteiro gigante demais. O
+            # que escapar daqui derruba o processo: o paho não segura exceção.
             logger.warning("Mensagem ignorada (JSON inválido) em %s.", message.topic)
             return
         if not isinstance(payload, dict):
@@ -137,7 +148,11 @@ class Ingestor:
             try:
                 with self.conn.cursor() as cur:
                     cur.execute(INSERT_SQL, registro)
-                logger.info("Gravado: tipo=%s topico=%s", registro[1], registro[2])
+                logger.debug("Gravado: tipo=%s topico=%s", registro[1], registro[2])
+                return
+            except psycopg.DataError as exc:
+                # O payload é que não serve (NaN, \u0000); a conexão está boa.
+                logger.error("Mensagem recusada pelo banco em %s: %s", registro[2], exc)
                 return
             except psycopg.Error as exc:
                 logger.warning(
