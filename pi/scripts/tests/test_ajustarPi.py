@@ -23,6 +23,10 @@ case "$acao" in
         echo "${acao}d" > "$UNITS/$unit" ;;
 esac
 """
+# Anota o que há na pasta de boot na hora de gravar no cartão.
+SYNC = """#!/bin/bash
+echo "sync" $(ls "$BOOT_DIR" | grep -v antes-ajuste) >> "$REGISTRO"
+"""
 CMDLINE = "console=tty1 root=PARTUUID=ab-02 rootfstype=ext4 rootwait quiet\n"
 CONFIG = "arm_64bit=1\n[pi4]\narm_boost=1\n"
 CARGA = "dtparam=rtc_bbat_vchg=3000000"
@@ -41,7 +45,7 @@ class TestAjustarPi(unittest.TestCase):
         for nome, texto in (
             ("systemctl", SYSTEMCTL),
             ("id", '#!/bin/bash\necho "${UID_FALSO:-0}"\n'),
-            ("sync", "#!/bin/bash\n"),
+            ("sync", SYNC),
         ):
             (falsos / nome).write_text(texto)
             (falsos / nome).chmod(0o755)
@@ -204,6 +208,23 @@ class TestAjustarPi(unittest.TestCase):
         self.rodar("--desfazer")
         self.assertNotIn("cgroup_enable", self.registro.read_text())
         self.assertNotIn("rtc_bbat_vchg", self.registro.read_text())
+
+    def testVoltaGravaAoLadoAntesDeTrocar(self):
+        self.rodar(BATERIA)
+        self.registro.write_text("")
+        self.rodar("--desfazer")
+        passos = [l for l in self.registro.read_text().splitlines() if l.startswith("sync")]
+        inteiro = "sync cmdline.txt config.txt"
+        self.assertEqual(passos[:4], [
+            "sync cmdline.txt config.txt config.txt.novo", inteiro,
+            "sync cmdline.txt cmdline.txt.novo config.txt", inteiro,
+        ])
+
+    def testArquivoDeBootSumidoNaVoltaNaoViraArquivoVazio(self):
+        self.rodar()
+        self.cmdline.unlink()
+        self.assertIn("NÃO voltou: cmdline", self.rodar("--desfazer", codigo=1))
+        self.assertFalse(self.cmdline.exists())
 
 
 if __name__ == "__main__":

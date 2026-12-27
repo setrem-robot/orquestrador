@@ -57,10 +57,17 @@ fi
 cmdline="$BOOT/cmdline.txt"
 config="$BOOT/config.txt"
 
+# Põe <arquivo>.novo no lugar de <arquivo>, de uma vez: falta de luz no meio não
+# deixa o arquivo de boot pela metade.
+assumir() { [ -s "$1.novo" ] && sync && mv "$1.novo" "$1" && sync; }
+
+# editar <arquivo> <sed...>
+editar() { sed "${@:2}" "$1" > "$1.novo" && assumir "$1"; }
+
 voltar() {
     case "$1" in
-        cmdline) sed -i -E 's/ cgroup_enable=memory( |$)/\1/' "$cmdline" ;;
-        bateria) sed -i "/^$CARGA\$/d" "$config" ;;
+        cmdline) editar "$cmdline" -E 's/ cgroup_enable=memory( |$)/\1/' ;;
+        bateria) editar "$config" "/^$CARGA\$/d" ;;
         unit)    systemctl enable ${3:-} "$2" ;;
     esac
 }
@@ -115,12 +122,8 @@ trocar() {
     copia="$arquivo.antes-ajuste-$(date +%Y%m%d-%H%M%S)"
     cp "$arquivo" "$copia"
     anotar "$3"
-    # Grava ao lado e troca de uma vez: falta de luz no meio não deixa o arquivo
-    # de boot pela metade.
     printf '%s\n' "$2" > "$arquivo.novo"
-    sync
-    mv "$arquivo.novo" "$arquivo"
-    sync
+    assumir "$arquivo"
     echo "            cópia de antes: $copia"
 }
 
