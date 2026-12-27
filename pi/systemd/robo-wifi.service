@@ -27,6 +27,10 @@ Environment=MQTT_PORT=1883
 # Reinicia sempre que cair; espera 3s entre tentativas.
 Restart=always
 RestartSec=3
+# Usa ~30 MB. O teto só pega vazamento: o serviço é morto e volta em 3 s. Vale com
+# o controle de memória do kernel ligado (pi/scripts/ajustar-pi.sh).
+MemoryMax=256M
+MemorySwapMax=0
 
 [Install]
 WantedBy=multi-user.target

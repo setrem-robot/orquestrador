@@ -6,6 +6,9 @@ publica em robo/gps/posicao (retained). NÃO escreve em robo/telemetria/*:
 quem decide o que persiste é o orquestrador, que espelha gps/posicao para a
 nuvem. Assim a regra "o que vai pro histórico" fica num lugar só.
 
+Sem sinal, publica uma vez `fix: false` com a última coordenada conhecida: o
+tópico é retido, e calar deixaria a posição velha valendo como atual.
+
 A maioria dos módulos (NEO-6M e similares) fala 9600 baud por padrão e usa
 /dev/serial0 (UART do Pi) ou um conversor USB em /dev/ttyUSB*/ttyACM*.
 
@@ -46,6 +49,9 @@ GPS_INTERVALO_S = float(os.environ.get("GPS_INTERVALO_S", "1"))
 MQTT_HOST = os.environ.get("MQTT_HOST", "127.0.0.1")
 MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
 HEARTBEAT_INTERVALO_S = float(os.environ.get("HEARTBEAT_INTERVALO_S", "10"))
+
+# O receptor fala a cada segundo. Calado por mais que isto, perdeu-se o sinal.
+SILENCIO_MAX_S = 5.0
 
 parar = False
 
@@ -117,6 +123,11 @@ class Posicao:
             if msg.true_course is not None:
                 self.rumo = float(msg.true_course)
 
+    def perderSinal(self) -> None:
+        """Receptor calado ou desligado: ele não vai avisar que o fix acabou."""
+        self.fix = False
+        self.satelites = None
+
     def temPosicao(self) -> bool:
         return self.fix and self.lat is not None and self.lon is not None
 
@@ -127,8 +138,8 @@ class Posicao:
             "fix": self.fix,
             "satelites": self.satelites,
             "altitude_m": self.altitudeM,
-            "velocidade_kmh": self.velocidadeKmh,
-            "rumo": self.rumo,
+            "velocidade_kmh": self.velocidadeKmh if self.fix else None,
+            "rumo": self.rumo if self.fix else None,
             "ts": time.time(),
         }
 
@@ -158,10 +169,23 @@ def main() -> None:
     )
     mqttSvc.start()
 
-    ser = abrirSerial()
     posicao = Posicao()
+    # O que o tópico retido diz: None é "o que ficou da última vez".
+    comSinal: bool | None = None
+
+    def avisarSemSinal() -> None:
+        nonlocal comSinal
+        if comSinal is False:
+            return
+        mqttSvc.publishJson(topics.GPS_POSICAO, posicao.comoPayload(), qos=1, retain=True)
+        logger.warning("Sem sinal de GPS.")
+        comSinal = False
+
+    avisarSemSinal()
+    ser = abrirSerial()
     proximoHeartbeat = 0.0
     proximaPublicacao = 0.0
+    ultimaSentenca = 0.0
 
     try:
         while not parar:
@@ -175,6 +199,10 @@ def main() -> None:
                 )
                 proximoHeartbeat = agora + HEARTBEAT_INTERVALO_S
 
+            if posicao.fix and agora - ultimaSentenca > SILENCIO_MAX_S:
+                posicao.perderSinal()
+                avisarSemSinal()
+
             try:
                 raw = ser.readline()  # b"" no timeout (1s)
             except (serial.SerialException, OSError) as exc:
@@ -183,6 +211,8 @@ def main() -> None:
                     ser.close()
                 except Exception:
                     pass
+                posicao.perderSinal()
+                avisarSemSinal()
                 ser = abrirSerial()
                 continue
 
@@ -199,9 +229,12 @@ def main() -> None:
             if not interpretar(posicao, linha):
                 continue
 
-            # Publica no máximo a cada GPS_INTERVALO_S, e só com fix válido.
             agora = time.monotonic()
-            if posicao.temPosicao() and agora >= proximaPublicacao:
+            ultimaSentenca = agora
+            if not posicao.fix:
+                avisarSemSinal()
+            # Com fix, publica no máximo a cada GPS_INTERVALO_S.
+            elif posicao.temPosicao() and agora >= proximaPublicacao:
                 payload = posicao.comoPayload()
                 mqttSvc.publishJson(topics.GPS_POSICAO, payload, qos=1, retain=True)
                 logger.info(
@@ -210,11 +243,14 @@ def main() -> None:
                     payload["satelites"], payload["velocidade_kmh"],
                 )
                 proximaPublicacao = agora + GPS_INTERVALO_S
+                comSinal = True
     finally:
         try:
             ser.close()
         except Exception:
             pass
+        posicao.perderSinal()
+        avisarSemSinal()
         mqttSvc.stop()
 
 
