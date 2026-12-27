@@ -1,5 +1,5 @@
 # Imagem do ingestor cloud (MQTT remoto -> TimescaleDB).
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Não gera .pyc e não bufferiza stdout (logs aparecem na hora em `docker logs`).
 ENV PYTHONDONTWRITEBYTECODE=1 \
