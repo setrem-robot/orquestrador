@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -170,6 +171,16 @@ class TestAjustarPi(unittest.TestCase):
         self.rodar(codigo=1, FALHA="1")
         self.assertEqual(self.cmdline.read_text(), CMDLINE)
         self.assertIn("pi-temp-log", (self.raiz / "estado" / "desfazer.sh").read_text())
+
+    def testTemPermissaoDeExecucao(self):
+        # No git, e não só no disco: é do git que o Pi recebe o arquivo.
+        modo = ""
+        if shutil.which("git"):
+            modo = subprocess.run(
+                ["git", "ls-files", "-s", SCRIPT.name], cwd=SCRIPT.parent,
+                capture_output=True, text=True, check=False,
+            ).stdout
+        self.assertTrue(modo.startswith("100755") if modo else os.access(SCRIPT, os.X_OK), modo)
 
 
 if __name__ == "__main__":
