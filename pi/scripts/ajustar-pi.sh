@@ -66,8 +66,12 @@ editar() { sed "${@:2}" "$1" > "$1.novo" && assumir "$1"; }
 
 voltar() {
     case "$1" in
-        cmdline) editar "$cmdline" -E 's/ cgroup_enable=memory( |$)/\1/' ;;
-        bateria) editar "$config" "/^$CARGA\$/d" ;;
+        cmdline) editar "$cmdline" -E 's/ cgroup_enable=memory([[:space:]]|$)/\1/' ;;
+        # Sai o bloco inteiro que a ida pôs. Se alguém escreveu logo depois dele,
+        # sai só a carga: o [all] vale para as linhas dessa pessoa.
+        bateria) editar "$config" -zE \
+                     "s/\n\[all\]\n$CARGA\n(\[|\$)/\1/; t; s/(^|\n)$CARGA(\n|\$)/\1/" \
+                     && ! grep -E '^[^#]*rtc_bbat_vchg' "$config" ;;
         unit)    systemctl enable ${3:-} "$2" ;;
     esac
 }
@@ -116,13 +120,12 @@ desligar() {
     systemctl disable $2 "$unit"
 }
 
-# trocar <arquivo> <conteúdo novo> <item a anotar>
+# trocar <arquivo> <item a anotar>: o conteúdo novo já está em <arquivo>.novo
 trocar() {
     local arquivo="$1" copia
     copia="$arquivo.antes-ajuste-$(date +%Y%m%d-%H%M%S)"
     cp "$arquivo" "$copia"
-    anotar "$3"
-    printf '%s\n' "$2" > "$arquivo.novo"
+    anotar "$2"
     assumir "$arquivo"
     echo "            cópia de antes: $copia"
 }
@@ -152,12 +155,15 @@ elif [ "$(grep -c . "$cmdline")" -ne 1 ] || ! grep -q 'root=' "$cmdline"; then
     pulado "$cmdline não tem a linha única com root= que eu esperava; confira à mão"
 elif grep -q 'cgroup_disable=' "$cmdline"; then
     pulado "alguém pôs cgroup_disable= no $cmdline; confira à mão"
-elif grep -qE '(^| )cgroup_enable=memory( |$)' "$cmdline"; then
+elif grep -qE '(^|[[:space:]])cgroup_enable=memory([[:space:]]|$)' "$cmdline"; then
     feito "cgroup_enable=memory no $cmdline"
 else
     muda "acrescentar cgroup_enable=memory ao $cmdline"
-    $mostrar || trocar "$cmdline" "$(grep . "$cmdline" | sed 's/[[:space:]]*$//') cgroup_enable=memory" \
-        cmdline
+    if ! $mostrar; then
+        # No fim do texto, antes do que houver de espaço e quebra de linha.
+        sed -E '/[^[:space:]]/ s/([[:space:]]*)$/ cgroup_enable=memory\1/' "$cmdline" > "$cmdline.novo"
+        trocar "$cmdline" cmdline
+    fi
 fi
 
 echo "4. Carga da bateria do relógio"
@@ -172,8 +178,10 @@ elif grep -qE '^[^#]*rtc_bbat_vchg' "$config"; then
 else
     muda "acrescentar $CARGA ao $config (SÓ bateria recarregável ML-2020)"
     # [all]: sem ele, a linha herdaria o filtro da última seção do arquivo.
-    $mostrar || trocar "$config" "$(cat "$config")"$'\n\n[all]\n'"$CARGA" \
-        bateria
+    if ! $mostrar; then
+        { cat "$config"; printf '\n[all]\n%s\n' "$CARGA"; } > "$config.novo"
+        trocar "$config" bateria
+    fi
 fi
 
 echo

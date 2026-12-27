@@ -146,7 +146,7 @@ class TestAjustarPi(unittest.TestCase):
         self.cmdline.write_text(CMDLINE.strip())  # sem quebra de linha no fim
         self.rodar(DEPENDEM=dependem)
         self.assertEqual((self.units / ESPERA).read_text(), "disabled\n")
-        self.assertEqual(self.cmdline.read_text(), CMDLINE.strip() + " cgroup_enable=memory\n")
+        self.assertEqual(self.cmdline.read_text(), CMDLINE.strip() + " cgroup_enable=memory")
 
     def testRcLocalSoSeguraAEsperaSeForExecutavel(self):
         rcLocal = self.raiz / "rc.local"
@@ -225,6 +225,37 @@ class TestAjustarPi(unittest.TestCase):
         self.cmdline.unlink()
         self.assertIn("NÃO voltou: cmdline", self.rodar("--desfazer", codigo=1))
         self.assertFalse(self.cmdline.exists())
+
+    def testIdaEVoltaDeixaOsArquivosIguaisByteAByte(self):
+        for cmdline, config in (
+            (CMDLINE, CONFIG),
+            (CMDLINE.strip(), CONFIG.strip()),
+            (CMDLINE.strip() + " \r\n", CONFIG.replace("\n", "\r\n")),
+            (CMDLINE + "\n", CONFIG + "\n\n[all]\n"),
+        ):
+            with self.subTest(cmdline=cmdline, config=config):
+                self.cmdline.write_bytes(cmdline.encode())
+                self.config.write_bytes(config.encode())
+                for _ in range(2):
+                    self.rodar(BATERIA)
+                    self.assertIn(CARGA, self.config.read_text().splitlines())
+                    self.assertIn("cgroup_enable=memory", self.cmdline.read_text().split())
+                    self.assertNotIn("[mudando]", self.rodar(BATERIA))
+                    self.rodar("--desfazer")
+                self.assertEqual(self.cmdline.read_bytes(), cmdline.encode())
+                self.assertEqual(self.config.read_bytes(), config.encode())
+
+    def testVoltaMantemOAllDeQuemEscreveuDepois(self):
+        # Sem o [all], a linha nova cairia no filtro [pi4] de cima.
+        self.rodar(BATERIA)
+        self.config.write_text(self.config.read_text() + "dtparam=spi=on\n")
+        self.rodar("--desfazer")
+        self.assertEqual(self.config.read_text(), f"{CONFIG}\n[all]\ndtparam=spi=on\n")
+
+    def testVoltaAvisaSeACargaFoiMudadaPorOutro(self):
+        self.rodar(BATERIA)
+        self.config.write_text(self.config.read_text().replace("3000000", "2500000"))
+        self.assertIn("NÃO voltou: bateria", self.rodar("--desfazer", codigo=1))
 
 
 if __name__ == "__main__":
