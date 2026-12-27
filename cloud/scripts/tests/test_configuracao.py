@@ -55,6 +55,10 @@ class TestBanco(unittest.TestCase):
         for arquivo in (RAIZ / "cloud/timescaledb/init").iterdir():
             self.assertIn(f"/docker-entrypoint-initdb.d/{arquivo.name}:ro", compose)
 
+    def testBancoSoFicaProntoQuandoAtendePelaRede(self):
+        compose = (RAIZ / "cloud/docker-compose.yml").read_text()
+        self.assertRegex(compose, r'"pg_isready -h 127\.0\.0\.1 ')
+
 
 # `scripts/testar.sh` não copia `.github` para o container: lá isto não existe.
 if (RAIZ / ".github").is_dir():
