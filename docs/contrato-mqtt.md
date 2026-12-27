@@ -204,6 +204,14 @@ A **conversa** (`escuta` e `ia`) segue o mesmo caminho, publicada pela cara
 dito. O ingestor grava pelo último segmento do tópico e a API não tem lista fixa
 de tipos, então nada mudou na nuvem para ela chegar ao app.
 
+### GPS sem sinal
+
+Ao perder o sinal (ou com o receptor mudo por 5 s, desligado, ou o serviço
+começando ou parando), `robo/gps/posicao` recebe **uma** mensagem com
+`"fix": false`. `lat` e `lon` são a última posição conhecida (`null` se não houve
+nenhuma), `velocidade_kmh` e `rumo` vêm `null`. Quem lê só pode tratar a
+coordenada como atual com `"fix": true`.
+
 ## Telemetria espelhada para a nuvem
 
 O orquestrador republica os tópicos vivos selecionados sob `robo/telemetria/<tipo>`:
