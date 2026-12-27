@@ -91,6 +91,7 @@ class TestSemSinal(unittest.TestCase):
             mock.patch.object(modulo, "abrirSerial", return_value=porta),
             mock.patch.object(modulo.signal, "signal"),
             mock.patch.object(modulo.time, "monotonic", lambda: porta.agora),
+            mock.patch.object(modulo.time, "time", lambda: porta.agora),
         ):
             modulo.main()
         chamadas = Mqtt.return_value.publishJson.call_args_list
@@ -113,14 +114,18 @@ class TestSemSinal(unittest.TestCase):
         saida = self.rodar(GGA, *[""] * 10)
         self.assertEqual([p["fix"] for p in saida], [False, True, False])
         self.assertIsNone(saida[-1]["satelites"])
+        # Posição no segundo 101; o aviso sai após 5 s calado, e não ao parar (111).
+        self.assertEqual([p["ts"] for p in saida], [100, 101, 107])
 
     def testFalhaCurtaNaoPerdeOSinal(self):
         saida = self.rodar(GGA, "", "", GGA, GGA)
         self.assertEqual([p["fix"] for p in saida], [False, True, True, True, False])
 
     def testSerialArrancadaPerdeOSinal(self):
-        saida = self.rodar(GGA, OSError("sumiu"), "")
+        saida = self.rodar(GGA, OSError("sumiu"), "", "")
         self.assertEqual([p["fix"] for p in saida], [False, True, False])
+        # Na hora em que a serial some, e não ao parar (104).
+        self.assertEqual([p["ts"] for p in saida], [100, 101, 102])
 
 
 if __name__ == "__main__":
