@@ -72,6 +72,22 @@ free -m                                         # memória livre na VM
 Com a fila cheia, o broker pode chegar a uns 80 MB de memória (estimativa).
 Confira na coluna `available` do `free -m` se a VM tem essa folga.
 
+### Memória do banco
+
+Num banco **novo**, a imagem ajusta o Postgres à memória da máquina na primeira
+subida. Um banco que já existe continua como está. Para ajustá-lo, guarde o
+`postgresql.conf`, veja o que mudaria e só então aplique:
+
+```bash
+docker exec timescaledb sh -c 'cp "$PGDATA/postgresql.conf" "$PGDATA/postgresql.conf.antes"'
+docker exec timescaledb sh -c 'timescaledb-tune --dry-run --yes --conf-path "$PGDATA/postgresql.conf"'
+docker exec timescaledb sh -c 'timescaledb-tune --quiet --yes --conf-path "$PGDATA/postgresql.conf"'
+docker compose restart timescaledb
+```
+
+O ajuste reserva cerca de um quarto da memória. Se a VM tem outros serviços,
+limite com `--memory 2GB`, por exemplo.
+
 ## 4. Verificação
 
 Publique uma telemetria de teste no broker remoto e confira no banco:
