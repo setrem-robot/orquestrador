@@ -133,6 +133,19 @@ class Posicao:
         }
 
 
+def interpretar(posicao: Posicao, linha: str) -> bool:
+    """Atualiza a posição com uma linha da serial. `False` se ela não presta.
+
+    Exige a soma de verificação, que todo receptor manda: sem ela, um dígito
+    trocado no fio vira uma posição errada com cara de certa.
+    """
+    try:
+        posicao.atualizar(pynmea2.parse(linha, check=True))
+    except (pynmea2.ParseError, ValueError, TypeError):
+        return False
+    return True
+
+
 def main() -> None:
     signal.signal(signal.SIGINT, tratarSinal)
     signal.signal(signal.SIGTERM, tratarSinal)
@@ -183,13 +196,8 @@ def main() -> None:
             if not linha.startswith("$"):
                 continue  # ruído / linha parcial
 
-            try:
-                msg = pynmea2.parse(linha)
-            except pynmea2.ParseError:
-                # Sentença corrompida (ruído na serial); só ignora.
+            if not interpretar(posicao, linha):
                 continue
-
-            posicao.atualizar(msg)
 
             # Publica no máximo a cada GPS_INTERVALO_S, e só com fix válido.
             agora = time.monotonic()

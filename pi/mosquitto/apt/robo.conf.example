@@ -1,7 +1,7 @@
 # ============================================================
 # Broker MQTT do Pi quando ele vem do apt, e não do Docker.
 # ------------------------------------------------------------
-# Copie para /etc/systemd/../mosquitto/conf.d/ e reinicie o serviço:
+# Copie para /etc/mosquitto/conf.d/ e reinicie o serviço:
 #
 #   sudo cp pi/mosquitto/apt/robo.conf.example /etc/mosquitto/conf.d/robo.conf
 #   sudo systemctl restart mosquitto
@@ -31,10 +31,12 @@
 # ============================================================
 
 # --- Persistência ---
-# Guarda mensagens retidas e as filas de QoS>0 entre reinícios. Sem isto, um
-# reboot do robô apaga a telemetria que ainda não tinha subido para o LARCC.
-persistence true
-persistence_location /var/lib/mosquitto/
+# `persistence` e `persistence_location` já vêm no /etc/mosquitto/mosquitto.conf
+# do pacote. NÃO repita aqui: o Mosquitto recusa valor duplicado e não sobe.
+#
+# O padrão é gravar no cartão só a cada 30 minutos ou ao encerrar, e desligar o
+# robô da tomada não é encerrar: a telemetria guardada nesse meio se perderia.
+autosave_interval 60
 
 # --- Listener local ---
 # Só o loopback: quem fala com este broker são os processos do próprio robô (a

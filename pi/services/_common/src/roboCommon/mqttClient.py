@@ -12,8 +12,8 @@ Uso típico:
     from roboCommon.mqttClient import MqttService
     from roboCommon import topics
 
-    svc = MqttService(client_id="meu_servico",
-                      heartbeat_topic=topics.heartbeat("meu_servico"))
+    svc = MqttService(clientId="meu_servico",
+                      heartbeatTopic=topics.heartbeat("meu_servico"))
     svc.on(topics.COMANDO_ENTRADA, lambda topico, msg: print(msg))
     svc.start()
     ...
@@ -28,6 +28,8 @@ from collections.abc import Callable
 from typing import Any
 
 import paho.mqtt.client as mqtt
+
+from roboCommon import topics
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +55,7 @@ class MqttService:
 
         self.client = mqtt.Client(
             mqtt.CallbackAPIVersion.VERSION2,
-            clientId=clientId,
+            client_id=clientId,
             clean_session=True,
         )
         if username:
@@ -90,7 +92,9 @@ class MqttService:
 
     def start(self) -> None:
         logger.info("Conectando ao broker MQTT em %s:%s ...", self.host, self.port)
-        self.client.connect(self.host, self.port, keepalive=30)
+        # `connect_async`: com o broker ainda subindo, `connect` levantaria e o
+        # processo morreria. Assim a primeira conexão também é tentada de novo.
+        self.client.connect_async(self.host, self.port, keepalive=30)
         # loop_start() roda a rede do MQTT numa thread separada, então o
         # serviço fica livre para fazer seu trabalho (ler serial, GPS, etc.).
         self.client.loop_start()
@@ -147,6 +151,11 @@ class MqttService:
         )
 
     def onMessage(self, client, userdata, message):
+        if message.retain and message.topic in topics.COMANDOS:
+            # Comando é para agora. Retido por engano, voltaria a ser executado
+            # a cada reconexão.
+            logger.warning("Comando retido ignorado em %s.", message.topic)
+            return
         try:
             payload = json.loads(message.payload.decode("utf-8"))
         except (json.JSONDecodeError, UnicodeDecodeError):

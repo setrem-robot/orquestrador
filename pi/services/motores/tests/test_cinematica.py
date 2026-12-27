@@ -67,6 +67,13 @@ class TestModoContinuo(unittest.TestCase):
     def testEixosForaDaFaixaSaoSaturados(self):
         self.assertEqual(doComando("mover", linear=5.0, angular=0.0), Velocidades(1.0, 1.0))
 
+    def testEixoQueNaoENumeroFinitoVale0(self):
+        # `min(1.0, nan)` devolve 1.0: sem o cuidado, NaN virava toda a força.
+        for ruim in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(valor=ruim):
+                self.assertTrue(doComando("mover", linear=ruim).parado)
+                self.assertTrue(doComando("mover", angular=ruim).parado)
+
     def testMoverSemEixoNenhumEUmaParada(self):
         self.assertTrue(doComando("mover").parado)
 

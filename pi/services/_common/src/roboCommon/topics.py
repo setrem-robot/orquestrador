@@ -13,6 +13,11 @@ ROOT = "robo"
 # O orquestrador assina este tópico e decide o roteamento.
 COMANDO_ENTRADA = f"{ROOT}/comando/entrada"
 
+# Campo opcional de um comando: `time.monotonic()` de quando ele chegou ao Pi.
+# Serve para descartar movimento que ficou preso numa fila. É o relógio desde o
+# boot, igual para todos os processos do Pi, e não a hora do dia, que o NTP muda.
+RECEBIDO_EM = "recebido_em"
+
 # --- Motores (grupo de Movimento) ---
 MOTORES_COMANDO = f"{ROOT}/motores/comando"
 MOTORES_STATUS = f"{ROOT}/motores/status"
@@ -34,6 +39,9 @@ ROTA_COMANDO = f"{ROOT}/rota/comando"
 # Comando de provisionamento roteado pelo orquestrador para o serviço wifi.
 # Chega originalmente como {"tipo":"wifi",...} no comando vindo do app.
 WIFI_COMANDO = f"{ROOT}/wifi/comando"
+
+# Tópicos que mandam fazer algo, em vez de contar como algo está.
+COMANDOS = frozenset({COMANDO_ENTRADA, MOTORES_COMANDO, VOZ_FALAR, ROTA_COMANDO, WIFI_COMANDO})
 
 # --- Sistema ---
 SISTEMA_BATERIA = f"{ROOT}/sistema/bateria"

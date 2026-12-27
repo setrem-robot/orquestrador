@@ -32,6 +32,7 @@ from __future__ import annotations
 import logging
 import os
 import signal
+import socket
 import threading
 import time
 from typing import Any
@@ -77,6 +78,10 @@ ACELERACAO = float(os.environ.get("ACELERACAO", "3.0"))
 #: margem para três repetições perdidas antes de o robô parar sozinho.
 COMANDO_TIMEOUT_S = float(os.environ.get("COMANDO_TIMEOUT_S", "1.0"))
 
+#: Idade a partir da qual um comando de movimento é descartado. Separado do
+#: vigia porque continua valendo com ele desligado.
+VALIDADE_S = 1.0
+
 #: Volta do laço. Precisa ser bem menor que a rampa inteira, senão a aceleração
 #: sai em degraus em vez de subida; 50 ms dão seis passos numa rampa de um terço
 #: de segundo e continuam custando quase nada de CPU.
@@ -89,6 +94,30 @@ def tratarSinal(signum, frame) -> None:
     global parar
     logger.info("Sinal %s recebido; encerrando com elegância...", signum)
     parar = True
+
+
+def avisarSystemd(estado: str) -> None:
+    """Fala com o systemd (`READY=1`, `WATCHDOG=1`). Fora dele, não faz nada."""
+    caminho = os.environ.get("NOTIFY_SOCKET")
+    if not caminho:
+        return
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.setblocking(False)
+            # "@" no começo é a notação do systemd para soquete abstrato.
+            s.sendto(estado.encode(), "\0" + caminho[1:] if caminho[0] == "@" else caminho)
+    except OSError as exc:
+        logger.debug("systemd não recebeu %s: %s", estado, exc)
+
+
+def recente(origem: Any, agora: float) -> bool:
+    """Se o comando nasceu há menos de `VALIDADE_S`.
+
+    Com o broker fora do ar, a ponte guarda os comandos e os entrega de uma vez
+    quando ele volta. Carimbo do futuro também não vale: o relógio é o do boot,
+    e um maior que o de agora veio de antes do último.
+    """
+    return isinstance(origem, (int, float)) and 0 <= agora - origem < VALIDADE_S
 
 
 class ServicoMotores:
@@ -130,6 +159,11 @@ class ServicoMotores:
         #: `main`). Ver o porquê no docstring da classe.
         self.cadeado = threading.RLock()
 
+    def iniciar(self) -> None:
+        """Anuncia que está parado, por cima do que a execução anterior deixou."""
+        with self.cadeado:
+            self.anunciar("parar", Velocidades(), motivo="servico_iniciado")
+
     # -- entrada -----------------------------------------------------------
     def receber(self, comando: dict[str, Any], agora: float) -> None:
         """Aceita um comando do contrato MQTT e o transforma em alvo."""
@@ -149,7 +183,7 @@ class ServicoMotores:
                 linear=float(comando.get("linear", 0.0)),
                 angular=float(comando.get("angular", 0.0)),
             )
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             # Comando malformado é lixo de transmissão ou app desatualizado.
             # Nenhum dos dois pode derrubar o serviço que segura os motores.
             logger.warning("Comando de motor recusado (%s): %s", exc, comando)
@@ -161,7 +195,11 @@ class ServicoMotores:
             self.vigia.paradaRecebida()
             self.acionamento.aplicar(self.rampa.pararAgora())
         else:
-            self.vigia.movimentoRecebido(agora)
+            origem = comando.get(topics.RECEBIDO_EM, agora)
+            if not recente(origem, agora):
+                logger.warning("Comando '%s' velho; ignorando.", acao)
+                return
+            self.vigia.movimentoRecebido(origem)
             self.rampa.pedir(alvo)
 
         logger.info("Comando: %s -> esquerda=%.2f direita=%.2f", acao, alvo.esquerda, alvo.direita)
@@ -189,8 +227,11 @@ class ServicoMotores:
 
     def encerrar(self) -> None:
         with self.cadeado:
-            self.acionamento.parar()
-            self.acionamento.fechar()
+            try:
+                self.acionamento.parar()
+            finally:
+                self.acionamento.fechar()
+            self.anunciar("parar", Velocidades(), motivo="servico_encerrado")
 
     # -- saída -------------------------------------------------------------
     def anunciar(self, acao: str, alvo: Velocidades, *, motivo: str = "") -> None:
@@ -201,6 +242,8 @@ class ServicoMotores:
             "velocidade": round(100 * max(abs(alvo.esquerda), abs(alvo.direita))),
             "esquerda": round(alvo.esquerda, 3),
             "direita": round(alvo.direita, 3),
+            # "simulado" aqui é o robô que aceita tudo e não anda.
+            "backend": self.acionamento.nome,
         }
         if motivo:
             status["motivo"] = motivo
@@ -210,7 +253,8 @@ class ServicoMotores:
             return
         self.ultimoStatus = status
         if self.publicar is not None:
-            self.publicar(status)
+            # `ts` fica fora da comparação acima, senão nada seria repetido.
+            self.publicar({**status, "ts": time.time()})
 
 
 def main() -> None:
@@ -239,6 +283,7 @@ def main() -> None:
         lambda topico, msg: servico.receber(msg, time.monotonic()),
     )
     mqttSvc.start()
+    servico.iniciar()
     logger.info("Serviço motores no ar; aguardando comandos em %s.", topics.MOTORES_COMANDO)
     if vigia.ligado:
         logger.info(
@@ -253,11 +298,13 @@ def main() -> None:
 
     proximoHeartbeat = 0.0
     anterior = time.monotonic()
+    avisarSystemd("READY=1")
     try:
         while not parar:
             agora = time.monotonic()
             servico.tick(agora - anterior, agora)
             anterior = agora
+            avisarSystemd("WATCHDOG=1")
 
             if agora >= proximoHeartbeat:
                 mqttSvc.publishJson(
@@ -269,8 +316,10 @@ def main() -> None:
                 proximoHeartbeat = agora + HEARTBEAT_INTERVALO_S
             time.sleep(TICK_S)
     finally:
-        servico.encerrar()
-        mqttSvc.stop()
+        try:
+            servico.encerrar()
+        finally:
+            mqttSvc.stop()
 
 
 if __name__ == "__main__":

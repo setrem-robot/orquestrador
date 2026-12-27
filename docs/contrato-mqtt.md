@@ -30,7 +30,8 @@ Bateria ──► robo/sistema/bateria┘                            │
 ```
 
 Regra de ouro: **só o que está sob `robo/telemetria/*` é replicado para a
-nuvem e persistido**. Quem decide o que entra nesse prefixo é o orquestrador.
+nuvem e persistido**. O orquestrador espelha GPS, motores, bateria e Wi-Fi; a
+saúde do Pi e a conversa são publicadas direto nesse prefixo.
 
 ## Comandos (entram do mundo externo)
 
@@ -58,7 +59,7 @@ O orquestrador aceita dois formatos (ambos convivem sem conflito):
 | `R`   | direita   |
 | `S`   | parar     |
 
-O orquestrador normaliza internamente para o formato expandido com velocidade padrão (60).
+O orquestrador manda só a ação aos motores; a velocidade é o `VELOCIDADE_PADRAO` do serviço `motores` (60).
 
 **Formato expandido** — retrocompatível, campo `tipo` decide o roteamento:
 
@@ -108,7 +109,7 @@ O orquestrador normaliza internamente para o formato expandido com velocidade pa
 Um comando de movimento **não vale para sempre**. Enquanto o dedo está no botão,
 o app repete o mesmo comando a cada **300 ms**; se o serviço de motores ficar
 **1 s** sem receber nada, ele para os motores por conta própria e publica em
-`robo/motores/status` com `"motivo": "sem_comando"`.
+`robo/motores/status` com o porquê em `motivo`.
 
 Isso existe porque o comando de parar viaja pelo mesmo caminho que pode quebrar.
 O app manda `F` quando o dedo desce e `S` quando sobe; se a conexão morrer entre
@@ -129,6 +130,17 @@ não repete o comando** — do contrário o robô para no meio de todo movimento
 app antigo com um Pi atualizado tem exatamente esse sintoma, e o log do serviço
 `motores` diz isso com todas as letras.
 
+### Comando velho não move o robô
+
+Um comando pode levar `recebido_em`: o `time.monotonic()` do Pi no instante em
+que ele chegou pelo BLE. Quem carimba é a ponte; o app não manda nem precisa
+saber. O serviço `motores` descarta movimento com 1 s ou mais, e conta o silêncio
+do vigia a partir desse instante. `parar` vale com qualquer idade.
+
+O campo é opcional. Sem ele, o orquestrador carimba na chegada, o que cobre só o
+trecho dele até os motores: comandos presos na fila de uma ponte antiga, com o
+broker fora do ar, ainda são executados na volta.
+
 > **Tudo entra por um único caminho.** O app tem um canal Bluetooth: a ponte
 > BLE do Pi. Até a credencial de Wi-Fi viaja como um comando comum
 > (app → BLE → Pi → `robo/comando/entrada`).
@@ -138,8 +150,8 @@ app antigo com um Pi atualizado tem exatamente esse sintoma, e o log do serviço
 ### `robo/motores/comando`
 Comando normalizado para o grupo de Movimento.
 ```json
-{"acao": "frente", "velocidade": 80}
-{"acao": "mover", "linear": 0.8, "angular": -0.3}
+{"acao": "frente", "velocidade": 80, "recebido_em": 5123.42}
+{"acao": "mover", "linear": 0.8, "angular": -0.3, "recebido_em": 5123.72}
 ```
 
 ### `robo/voz/falar`
@@ -172,7 +184,7 @@ Cada mensagem da rota segura, já validada, republicada pelo orquestrador.
 | Tópico                     | Produtor          | Retained | Exemplo de payload |
 |----------------------------|-------------------|----------|--------------------|
 | `robo/gps/posicao`         | serviço `gps`     | sim      | `{"lat":-28.2,"lon":-54.0,"fix":true,"satelites":7,"velocidade_kmh":1.2,"ts":...}` |
-| `robo/motores/status`      | grupo Movimento   | sim      | `{"acao":"frente","velocidade":80,"esquerda":0.8,"direita":0.8}` |
+| `robo/motores/status`      | grupo Movimento   | sim      | `{"acao":"frente","velocidade":80,"esquerda":0.8,"direita":0.8,"backend":"stepper","ts":...}`; em parada automática, `motivo` traz o porquê em texto |
 | `robo/sistema/bateria`     | (a definir)       | sim      | `{"percentual":83,"tensao_v":12.4}` |
 | `robo/sistema/wifi`        | serviço `wifi`    | sim      | `{"conectado":true,"ssid":"MinhaRede","ip":"192.168.0.42","ts":...}` |
 | `robo/telemetria/sistema`  | serviço `telemetria` | não   | `{"temperatura_c":66.4,"cpu":{"uso_pct":8.3,"por_nucleo":[7,9,8,10],"freq_mhz":1500,"governor":"ondemand","voltagem_v":0.86},"memoria":{"uso_pct":55,"disponivel_mb":3600,"swap_total_mb":2048,"swap_usado_mb":0},"disco":{"uso_pct":42,"livre_gb":16},"throttled":{"ok":true,...},"processos":{"rodando":2,"total":210},"rede":{"eth0":{"rx_mb":1.1,"tx_mb":0.4}},"uptime_s":7200,"ts":...}` |

@@ -11,6 +11,7 @@ roteador.py é lógica pura, conforme diz seu próprio docstring.
 
 from __future__ import annotations
 
+import json
 import unittest
 
 from roboCommon import topics
@@ -80,8 +81,9 @@ class TestComandoMotor(unittest.TestCase):
 
 class TestComandoCompacto(unittest.TestCase):
     def testLetraConhecidaViraComandoDeMotor(self):
+        # Sem velocidade: quem escolhe é o VELOCIDADE_PADRAO do serviço motores.
         publicacoes = rotear({"cmd": "F"})
-        self.assertEqual(publicacoes, [(topics.MOTORES_COMANDO, {"acao": "frente", "velocidade": 60})])
+        self.assertEqual(publicacoes, [(topics.MOTORES_COMANDO, {"acao": "frente"})])
 
     def testLetraMinusculaTambemFunciona(self):
         publicacoes = rotear({"cmd": "s"})
@@ -130,6 +132,19 @@ class TestEntradasMalformadas(unittest.TestCase):
         self.assertEqual(rotear(None), [])
         self.assertEqual(rotear([1, 2, 3]), [])
 
+    def testNuncaLevantaComValorAbsurdo(self):
+        for cmd in (
+            {"tipo": "motor", "acao": ["frente"]},
+            {"tipo": "rota", "acao": {}},
+            {"tipo": "rota", "acao": "inicio", "total": float("inf")},
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(rotear(cmd), [])
+
+    def testVelocidadeInfinitaUsaPadrao(self):
+        publicacoes = rotear({"tipo": "motor", "acao": "frente", "velocidade": float("inf")})
+        self.assertEqual(publicacoes[0][1]["velocidade"], 60)
+
     def testTipoDesconhecido(self):
         self.assertEqual(rotear({"tipo": "autodestruicao"}), [])
 
@@ -149,6 +164,14 @@ class TestComandoMoverContinuo(unittest.TestCase):
         # velocidade máxima do outro lado do barramento.
         _, payload = rotear({"tipo": "motor", "acao": "mover", "linear": 5.0})[0]
         self.assertEqual(payload["linear"], 1.0)
+
+    def testEixoQueNaoENumeroFinitoViraZero(self):
+        # O `json` do Python aceita NaN, Infinity e inteiro que não cabe em float.
+        for ruim in ("NaN", "Infinity", "-Infinity", "9" * 400):
+            with self.subTest(valor=ruim):
+                cmd = json.loads('{"tipo":"motor","acao":"mover","linear":%s,"angular":%s}' % (ruim, ruim))
+                _, payload = rotear(cmd)[0]
+                self.assertEqual((payload["linear"], payload["angular"]), (0.0, 0.0))
 
     def testEixoAusenteOuTortoViraZero(self):
         # Um `mover` pela metade é uma parada — a interpretação segura de um
@@ -190,6 +213,10 @@ class TestComandoRota(unittest.TestCase):
         )
         self.assertEqual(
             rotear({"tipo": "rota", "acao": "ponto", "i": 0, "lat": 0, "lon": "x"}), []
+        )
+        # Inteiro que não cabe em float.
+        self.assertEqual(
+            rotear({"tipo": "rota", "acao": "ponto", "i": 0, "lat": 10**400, "lon": 0}), []
         )
 
     def testPontoSemIndiceEDescartado(self):

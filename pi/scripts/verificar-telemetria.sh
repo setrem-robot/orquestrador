@@ -12,12 +12,13 @@
 # O que ele lê:
 #   robo/sistema/bridge_status      1 = ligada ao LARCC, 0 = fora
 #   $SYS/broker/messages/stored     o que está guardado esperando subir
-#   robo/telemetria/#               o último valor de cada tipo (são retidos)
+#   robo/telemetria/#               o último valor de cada tipo
 set -uo pipefail
 
 HOST="${MQTT_HOST:-127.0.0.1}"
 PORTA="${MQTT_PORT:-1883}"
 ESPERA="${ESPERA:-3}"
+ESPERA_SAUDE="${ESPERA_SAUDE:-35}"
 
 command -v mosquitto_sub >/dev/null || {
     echo "mosquitto_sub não encontrado: sudo apt install mosquitto-clients" >&2
@@ -46,7 +47,7 @@ GUARDADAS="$(ler '$SYS/broker/messages/stored')"
 if [[ -n "${GUARDADAS}" ]]; then
     echo "  na fila:   ${GUARDADAS} mensagens guardadas no broker local"
     # O teto está em mosquitto.conf. Passar dele não dá erro: o Mosquitto
-    # descarta as mais antigas em silêncio, e o buraco só aparece no banco.
+    # descarta as novas em silêncio, e o buraco só aparece no banco.
     if (( ${GUARDADAS%%.*} > 90000 )); then
         echo "             ^ perto do teto de 100000: aumente max_queued_messages"
         echo "               ou verifique por que a bridge não sobe há tanto tempo"
@@ -54,13 +55,20 @@ if [[ -n "${GUARDADAS}" ]]; then
 fi
 
 echo
-echo "  Último valor de cada tipo (tópicos retidos):"
+echo "  Último valor de cada tipo:"
 ULTIMOS="$(mosquitto_sub -h "${HOST}" -p "${PORTA}" -t 'robo/telemetria/#' \
     -v -W "${ESPERA}" 2>/dev/null)"
 if [[ -z "${ULTIMOS}" ]]; then
-    echo "    (nada) — nenhum serviço publicou telemetria ainda."
-    echo "    O que espelha para robo/telemetria/* é o orquestrador:"
-    echo "      systemctl status robo-orquestrador"
+    # A saúde do Pi não é retida: sai a cada 30 s. Sem esperar por ela, o script
+    # diria "nada" num robô que está publicando direito.
+    ULTIMOS="$(mosquitto_sub -h "${HOST}" -p "${PORTA}" -t 'robo/telemetria/#' \
+        -v -C 1 -W "${ESPERA_SAUDE}" 2>/dev/null)"
+fi
+if [[ -z "${ULTIMOS}" ]]; then
+    echo "    (nada em ${ESPERA_SAUDE} s) — nenhum serviço está publicando."
+    echo "    A saúde do Pi vem do robo-telemetria; GPS, motores e Wi-Fi, do"
+    echo "    robo-orquestrador:"
+    echo "      systemctl status robo-telemetria robo-orquestrador"
 else
     echo "${ULTIMOS}" | sed 's/^/    /'
 fi

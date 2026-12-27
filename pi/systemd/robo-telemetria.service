@@ -11,8 +11,9 @@
 
 [Unit]
 Description=Robo PIE V - Telemetria de saude do Raspberry Pi -> MQTT
-After=network-online.target mosquitto.service
-Wants=network-online.target
+# Não pede a rede: o broker é local. (O mosquitto.service do apt ainda espera
+# por ela; sem Wi-Fi, o boot demora mais.)
+After=mosquitto.service docker.service
 
 [Service]
 Type=simple

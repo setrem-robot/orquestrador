@@ -8,12 +8,13 @@
 #
 # Roda como ROOT de propósito: precisa aplicar a configuração de rede com o
 # nmcli. NÃO faz Bluetooth — a credencial chega pelo barramento MQTT (o app
-# manda via ESP32 -> serial). Por isso depende do NetworkManager.
+# manda pela ponte BLE do Pi). Por isso depende do NetworkManager.
 
 [Unit]
 Description=Robo PIE V - Wi-Fi provisioning (comando MQTT -> nmcli)
-After=network-online.target docker.service NetworkManager.service
-Wants=network-online.target
+# Não pede a rede: o broker é local. (O mosquitto.service do apt ainda espera
+# por ela; sem Wi-Fi, o boot demora mais.)
+After=mosquitto.service docker.service NetworkManager.service
 
 [Service]
 Type=simple

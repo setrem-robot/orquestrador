@@ -32,6 +32,7 @@ adicionar um comando novo é criar a subclasse e registrar uma instância em
 from __future__ import annotations
 
 import logging
+import math
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -42,7 +43,18 @@ logger = logging.getLogger(__name__)
 # Uma publicação resultante do roteamento: para onde e o quê.
 Publicacao = tuple[str, dict[str, Any]]
 
-# Velocidade padrão quando o app manda uma direção sem informar intensidade.
+
+def paraLog(valor: Any) -> str:
+    """O que se pode registrar de um valor vindo do app.
+
+    O comando inteiro não vai para o log: pode trazer a senha do Wi-Fi ou o que
+    a pessoa falou. Uma palavra curta basta para achar o erro; de lista e
+    dicionário, só o tipo.
+    """
+    return repr(valor[:20]) if isinstance(valor, str) else type(valor).__name__
+
+
+# Velocidade quando o formato expandido vem sem uma, ou com lixo no lugar dela.
 VELOCIDADE_PADRAO = 60
 
 # Formato compacto do app: letra única -> ação de motor.
@@ -86,8 +98,8 @@ class ComandoMotor(ComandoRoteavel):
 
     def rotear(self, cmd: dict[str, Any]) -> list[Publicacao]:
         acao = cmd.get("acao")
-        if acao not in self.ACOES_VALIDAS:
-            logger.warning("Comando de motor com ação inválida: %r", acao)
+        if not isinstance(acao, str) or acao not in self.ACOES_VALIDAS:
+            logger.warning("Comando de motor com ação inválida: %s", paraLog(acao))
             return []
 
         if acao == "mover":
@@ -113,7 +125,7 @@ class ComandoMotor(ComandoRoteavel):
         """
         try:
             v = int(valor)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return VELOCIDADE_PADRAO
         return max(0, min(100, v))
 
@@ -127,9 +139,10 @@ class ComandoMotor(ComandoRoteavel):
         """
         try:
             v = float(valor)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 0.0
-        return max(-1.0, min(1.0, v))
+        # NaN passaria pelo `min` como 1.0, ou seja, velocidade máxima.
+        return max(-1.0, min(1.0, v)) if math.isfinite(v) else 0.0
 
 
 class ComandoVoz(ComandoRoteavel):
@@ -138,7 +151,7 @@ class ComandoVoz(ComandoRoteavel):
     def rotear(self, cmd: dict[str, Any]) -> list[Publicacao]:
         texto = cmd.get("texto")
         if not isinstance(texto, str) or not texto.strip():
-            logger.warning("Comando de voz sem texto válido: %r", cmd)
+            logger.warning("Comando de voz sem texto válido.")
             return []
         return [(topics.VOZ_FALAR, {"texto": texto.strip()})]
 
@@ -169,14 +182,14 @@ class ComandoRota(ComandoRoteavel):
 
     def rotear(self, cmd: dict[str, Any]) -> list[Publicacao]:
         acao = cmd.get("acao")
-        if acao not in self.ACOES_VALIDAS:
-            logger.warning("Comando de rota com ação inválida: %r", acao)
+        if not isinstance(acao, str) or acao not in self.ACOES_VALIDAS:
+            logger.warning("Comando de rota com ação inválida: %s", paraLog(acao))
             return []
 
         if acao == "inicio":
             total = self.inteiroNaoNegativo(cmd.get("total"))
             if total is None:
-                logger.warning("Rota 'inicio' sem total válido: %r", cmd)
+                logger.warning("Rota 'inicio' sem total válido: %s", paraLog(cmd.get("total")))
                 return []
             payload: dict[str, Any] = {"acao": "inicio", "total": total}
             nome = cmd.get("nome")
@@ -192,7 +205,7 @@ class ComandoRota(ComandoRoteavel):
         lat = self.coordenada(cmd.get("lat"), limite=90.0)
         lon = self.coordenada(cmd.get("lon"), limite=180.0)
         if indice is None or lat is None or lon is None:
-            logger.warning("Ponto de rota inválido (i/lat/lon): %r", cmd)
+            logger.warning("Ponto de rota inválido (i/lat/lon).")
             return []
         return [(topics.ROTA_COMANDO, {"acao": "ponto", "i": indice, "lat": lat, "lon": lon})]
 
@@ -200,7 +213,7 @@ class ComandoRota(ComandoRoteavel):
     def inteiroNaoNegativo(valor: Any) -> int | None:
         try:
             n = int(valor)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         return n if n >= 0 else None
 
@@ -210,7 +223,7 @@ class ComandoRota(ComandoRoteavel):
         um ponto no planeta — é lixo de transmissão ou app com defeito."""
         try:
             v = float(valor)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         return v if -limite <= v <= limite else None
 
@@ -249,7 +262,7 @@ def rotear(comando: dict[str, Any]) -> list[Publicacao]:
     levanta exceção, porque a entrada vem de um cliente externo não-confiável.
     """
     if not isinstance(comando, dict):
-        logger.warning("Comando ignorado (não é objeto JSON): %r", comando)
+        logger.warning("Comando ignorado (não é objeto JSON): %s", paraLog(comando))
         return []
 
     # Formato compacto {"cmd": "F"}: normaliza para ação de motor antes de rotear.
@@ -257,9 +270,11 @@ def rotear(comando: dict[str, Any]) -> list[Publicacao]:
     if cmd is not None:
         acao = _CMD_PARA_ACAO.get(str(cmd).upper())
         if acao is None:
-            logger.warning("Comando compacto desconhecido: %r", cmd)
+            logger.warning("Comando compacto desconhecido: %s", paraLog(cmd))
             return []
-        return _ROTAS["motor"].rotear({"acao": acao, "velocidade": VELOCIDADE_PADRAO})
+        # Sem velocidade: o VELOCIDADE_PADRAO do serviço motores decide. Com um
+        # 60 fixo aqui, baixar aquele valor na bancada não tinha efeito nenhum.
+        return [(topics.MOTORES_COMANDO, {"acao": acao})]
 
     tipo = comando.get("tipo")
     # `isinstance` antes do `get`: um "tipo" que veio como lista ou dicionário
@@ -269,7 +284,7 @@ def rotear(comando: dict[str, Any]) -> list[Publicacao]:
     # malformado de todos.
     rota = _ROTAS.get(tipo) if isinstance(tipo, str) else None
     if rota is None:
-        logger.warning("Comando de tipo desconhecido: %r", tipo)
+        logger.warning("Comando de tipo desconhecido: %s", paraLog(tipo))
         return []
 
     # Despacho polimórfico: cada `rota` é uma subclasse diferente de
