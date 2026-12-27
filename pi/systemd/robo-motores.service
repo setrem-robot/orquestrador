@@ -41,6 +41,9 @@ Environment=ACELERACAO=3.0
 # Reinicia sempre que cair; espera 3s entre tentativas.
 Restart=always
 RestartSec=3
+# Sem teto de memória de propósito: passar dele mataria o serviço com o robô
+# andando. E, se faltar memória no Pi, a IA é encerrada antes dele.
+OOMScoreAdjust=-900
 
 [Install]
 WantedBy=multi-user.target
