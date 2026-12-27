@@ -29,7 +29,9 @@ docker run --rm \
   eclipse-mosquitto:2 \
   mosquitto_passwd "${CRIAR[@]}" -b /cfg/passwd "$USUARIO" "$SENHA"
 
-chmod 644 "$CFG_DIR/passwd"
+# Pelo contêiner: o arquivo sai como root, e só ele muda a permissão. Sem ela,
+# o broker, que não roda como root, não lê o arquivo.
+docker run --rm -v "$CFG_DIR:/cfg" eclipse-mosquitto:2 chmod 644 /cfg/passwd
 
 echo ""
 echo "Arquivo de senha gerado em: $CFG_DIR/passwd"
