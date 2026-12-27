@@ -126,6 +126,22 @@ docker exec -it mosquitto-local \
 
 Você deve ver o `orquestrador` republicar em `robo/motores/comando`.
 
+## Ajustes do sistema
+
+[`pi/scripts/ajustar-pi.sh`](../pi/scripts/ajustar-pi.sh) desliga o registro de
+temperatura no cartão e a espera da rede no boot, e liga o controle de memória do
+kernel (sem ele, o `MemoryMax` das units não vale). Não mexe em pacotes.
+
+```bash
+./pi/scripts/ajustar-pi.sh --mostrar          # só diz o que faria
+sudo ./pi/scripts/ajustar-pi.sh               # aplica; depois, sudo reboot
+sudo ./pi/scripts/ajustar-pi.sh --desfazer    # volta
+```
+
+A carga da bateria do relógio fica de fora, a não ser com
+`--bateria-recarregavel-ml2020`. Só use com essa bateria: em uma comum (CR2032,
+CR2020), carregar é perigoso.
+
 ## Configuração por variáveis de ambiente
 
 | Variável                | Default        | Serviço            |

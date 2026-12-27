@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+#
+# Ajustes do sistema do Raspberry Pi 5 do robô. Pode rodar de novo à vontade: o
+# que já está feito é pulado. Não instala nem atualiza pacote.
+#
+#   ./pi/scripts/ajustar-pi.sh --mostrar           só diz o que faria
+#   sudo ./pi/scripts/ajustar-pi.sh                aplica
+#   sudo ./pi/scripts/ajustar-pi.sh --desfazer     volta o que este script mudou
+#   sudo ./pi/scripts/ajustar-pi.sh --bateria-recarregavel-ml2020
+#                                                  aplica e liga a carga da
+#                                                  bateria do relógio
+#
+# O que muda:
+#   1. pi-temp-log desligado: gravava no cartão a cada minuto, e a temperatura já
+#      vai na telemetria.
+#   2. NetworkManager-wait-online desligado: ~10 s de boot. O broker é local e a
+#      bridge tenta de novo sozinha; o atualizador da face também.
+#   3. Controle de memória do kernel ligado: sem ele, o MemoryMax das units não
+#      vale. O firmware passa cgroup_disable=memory; o cgroup_enable=memory do
+#      cmdline.txt vem depois e ganha.
+#
+# PERIGO: a carga só serve para bateria RECARREGÁVEL de lítio-manganês (ML-2020,
+# a oficial). CR2032, CR2020 e outras comuns podem vazar ou explodir se
+# carregadas. Na dúvida, não use a opção.
+#
+# Os itens 3 e a bateria valem depois de reiniciar o Pi. Antes de mudar um
+# arquivo de boot, a cópia fica ao lado, com .antes-ajuste e a data no nome. Se
+# o Pi não ligar, ponha o cartão num PC e volte essa cópia.
+
+set -euo pipefail
+
+BOOT="${BOOT_DIR:-/boot/firmware}"
+ESTADO="${ESTADO_DIR:-/var/lib/ajustar-pi}"
+DESFAZER="$ESTADO/desfazer.sh"
+CARGA="dtparam=rtc_bbat_vchg=3000000"
+
+# Quem espera a rede e foi conferido: todos sobem e se viram sem ela.
+CONHECIDOS='^(mosquitto|ollama|docker|roboteye.*|robo-.*|cloud-.*|apt-daily.*|tailscaled|NetworkManager-wait-online)\.(service|target|timer)$'
+
+mostrar=false desfazer=false bateria=false
+for opcao in "$@"; do
+    case "$opcao" in
+        --mostrar) mostrar=true ;;
+        --desfazer) desfazer=true ;;
+        --bateria-recarregavel-ml2020) bateria=true ;;
+        -h|--help) sed -n '2,/^$/p' "$0"; exit 0 ;;
+        *) echo "opção desconhecida: $opcao (use --help)" >&2; exit 1 ;;
+    esac
+done
+
+if ! $mostrar && [ "$(id -u)" -ne 0 ]; then
+    echo "rode com sudo, ou use --mostrar para só ver o que mudaria" >&2
+    exit 1
+fi
+
+if $desfazer; then
+    [ -f "$DESFAZER" ] || { echo "nada a desfazer"; exit 0; }
+    if $mostrar; then cat "$DESFAZER"; exit 0; fi
+    bash -e "$DESFAZER"
+    rm "$DESFAZER"
+    sync
+    echo "Desfeito. Reinicie o Pi para os arquivos de boot valerem."
+    exit 0
+fi
+
+feito()  { echo "  [já está] $*"; }
+pulado() { echo "  [pulado]  $*"; }
+muda()   { if $mostrar; then echo "  [mudaria] $*"; else echo "  [mudando] $*"; fi; }
+
+# A volta é anotada ANTES da mudança: se algo parar no meio, ela já existe.
+anotar() { mkdir -p "$ESTADO"; echo "$1" >> "$DESFAZER"; }
+
+desligar() {
+    local unit="$1" situacao
+    situacao="$(systemctl is-enabled "$unit" 2>/dev/null || true)"
+    case "$situacao" in
+        ""|not-found) feito "$unit não existe aqui"; return ;;
+        disabled|masked) feito "$unit desligado"; return ;;
+        enabled) ;;
+        *) pulado "$unit está como '$situacao'; confira à mão"; return ;;
+    esac
+    muda "desligar $unit"
+    $mostrar && return
+    anotar "systemctl enable $2 $unit"
+    systemctl disable $2 "$unit"
+}
+
+# trocar <arquivo> <conteúdo novo> <comando que desfaz>
+trocar() {
+    local arquivo="$1" copia
+    copia="$arquivo.antes-ajuste-$(date +%Y%m%d-%H%M%S)"
+    cp "$arquivo" "$copia"
+    anotar "$3"
+    # Grava ao lado e troca de uma vez: falta de luz no meio não deixa o arquivo
+    # de boot pela metade.
+    printf '%s\n' "$2" > "$arquivo.novo"
+    sync
+    mv "$arquivo.novo" "$arquivo"
+    sync
+    echo "            cópia de antes: $copia"
+}
+
+echo "1. Registro de temperatura no cartão"
+desligar pi-temp-log.timer --now
+desligar pi-temp-log.service --now
+
+echo "2. Espera da rede no boot"
+dependem="$(systemctl show -p WantedBy -p RequiredBy -p Before --value network-online.target \
+    | tr ' ' '\n' | grep . | grep -v '^shutdown.target$' | sort -u || true)"
+estranhos="$(grep -vE "$CONHECIDOS" <<< "$dependem" | grep . || true)"
+echo "  esperam a rede: $(tr '\n' ' ' <<< "${dependem:-ninguém}")"
+if [ -n "$estranhos" ]; then
+    pulado "não sei se estes aguentam subir sem rede:" $estranhos
+else
+    desligar NetworkManager-wait-online.service ""
+fi
+
+echo "3. Controle de memória do kernel"
+cmdline="$BOOT/cmdline.txt"
+if [ ! -f "$cmdline" ]; then
+    pulado "$cmdline não existe"
+elif [ "$(grep -c . "$cmdline")" -ne 1 ] || ! grep -q 'root=' "$cmdline"; then
+    pulado "$cmdline não tem a linha única com root= que eu esperava; confira à mão"
+elif grep -q 'cgroup_disable=' "$cmdline"; then
+    pulado "alguém pôs cgroup_disable= no $cmdline; confira à mão"
+elif grep -qE '(^| )cgroup_enable=memory( |$)' "$cmdline"; then
+    feito "cgroup_enable=memory no $cmdline"
+else
+    muda "acrescentar cgroup_enable=memory ao $cmdline"
+    $mostrar || trocar "$cmdline" "$(grep . "$cmdline" | sed 's/[[:space:]]*$//') cgroup_enable=memory" \
+        "sed -i 's/ cgroup_enable=memory\\( \\|\$\\)/\\1/' '$cmdline'"
+fi
+
+echo "4. Carga da bateria do relógio"
+config="$BOOT/config.txt"
+if ! $bateria; then
+    pulado "só com --bateria-recarregavel-ml2020; em bateria comum é perigoso"
+elif [ ! -f "$config" ]; then
+    pulado "$config não existe"
+elif grep -qx "$CARGA" "$config"; then
+    feito "$CARGA no $config"
+elif grep -qE '^[^#]*rtc_bbat_vchg' "$config"; then
+    pulado "o $config já define rtc_bbat_vchg com outro valor; confira à mão"
+else
+    muda "acrescentar $CARGA ao $config (SÓ bateria recarregável ML-2020)"
+    # [all]: sem ele, a linha herdaria o filtro da última seção do arquivo.
+    $mostrar || trocar "$config" "$(cat "$config")"$'\n\n[all]\n'"$CARGA" \
+        "sed -i '/^$CARGA\$/d' '$config'"
+fi
+
+echo
+if $mostrar; then
+    echo "Nada foi mudado."
+else
+    echo "Pronto. Para voltar: sudo $0 --desfazer"
+    echo "Depois de reiniciar (sudo reboot), confira a memória com:"
+    echo "   grep memory /sys/fs/cgroup/cgroup.controllers"
+fi
