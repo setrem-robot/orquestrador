@@ -1,5 +1,5 @@
 # API de leitura da telemetria. Só lê: quem grava é o ingestor.
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Sem .pyc no container (a imagem é descartável) e log sem buffer, senão o
 # `docker compose logs -f` só mostra o que aconteceu quando o buffer enche.
