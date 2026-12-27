@@ -137,6 +137,9 @@ acontece. O caminho inteiro foi montado para sobreviver a uma queda:
    subiu com três horas de atraso entra no banco **na hora certa**. Não há nada
    a reenviar à mão, e o gráfico não ganha um degrau falso.
 
+O ingestor só confirma a mensagem ao broker depois de gravá-la. Com fila, grava
+até 20 de uma vez; com o banco fora, espera, e a fila fica guardada no broker.
+
 O tamanho dessa fila é a única coisa que precisa de decisão, e o padrão do
 Mosquitto não serve: 1000 mensagens são cerca de **dezessete minutos** de queda
 no ritmo atual (~2 msg/s somando GPS, motores, bateria e Wi-Fi). Passando disso,

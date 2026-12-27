@@ -9,9 +9,11 @@ import importlib
 import json
 import os
 import socket
+import subprocess
 import sys
 import time
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -24,26 +26,36 @@ import main as ingestor  # noqa: E402
 
 
 class ConexaoFalsa:
-    """Faz o papel do psycopg: anota o que gravaria, ou levanta `erro`."""
+    """Faz o papel do psycopg: grava de uma vez no fim da transação, ou nada.
 
-    def __init__(self, erro: Exception | None = None) -> None:
+    `erro` levanta sempre; `recusa` é o trecho de payload que o banco não aceita.
+    """
+
+    def __init__(self, erro: Exception | None = None, recusa: str | None = None) -> None:
         self.erro = erro
+        self.recusa = recusa
         self.gravados: list[tuple] = []
+        self.commits = 0
         self.fechada = False
 
+    @contextmanager
+    def transaction(self):
+        self.pendentes: list[tuple] = []
+        yield
+        self.gravados += self.pendentes
+        self.commits += 1
+
+    @contextmanager
     def cursor(self):
-        return self
+        yield self
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        return False
-
-    def execute(self, sql, registro):
+    def executemany(self, sql, registros):
         if self.erro:
             raise self.erro
-        self.gravados.append(registro)
+        for registro in registros:
+            if self.recusa and self.recusa in registro[3]:
+                raise psycopg.errors.InvalidTextRepresentation(self.recusa)
+            self.pendentes.append(registro)
 
     def close(self):
         self.fechada = True
@@ -54,11 +66,25 @@ class IngestorBase(unittest.TestCase):
         remendo = mock.patch.object(ingestor, "conectarBanco", side_effect=conexoes)
         self.conectar = remendo.start()
         self.addCleanup(remendo.stop)
-        return ingestor.Ingestor()
+        pausa = mock.patch.object(ingestor, "ESPERA_BANCO_S", 0)
+        pausa.start()
+        self.addCleanup(pausa.stop)
+        alvo = ingestor.Ingestor()
+        self.confirmadas: list[int] = []
+        alvo.client.ack = lambda mid, qos: self.confirmadas.append(mid)
+        return alvo
 
-    def receber(self, alvo: ingestor.Ingestor, payload, topico="robo/telemetria/sistema") -> None:
-        cru = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
-        alvo.onMessage(None, None, SimpleNamespace(topic=topico, payload=cru))
+    def chegar(self, alvo: ingestor.Ingestor, *payloads, topico="robo/telemetria/sistema") -> None:
+        for payload in payloads:
+            self.mid = getattr(self, "mid", 0) + 1
+            cru = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+            alvo.onMessage(
+                None, None, SimpleNamespace(topic=topico, payload=cru, mid=self.mid, qos=1)
+            )
+
+    def receber(self, alvo: ingestor.Ingestor, payload) -> None:
+        self.chegar(alvo, payload)
+        alvo.processar(alvo.proximoLote())
 
 
 class TestMensagemMalformada(IngestorBase):
@@ -93,6 +119,81 @@ class TestMensagemMalformada(IngestorBase):
         self.receber(alvo, {"a": 1})
         self.assertTrue(caida.fechada)
         self.assertEqual(len(nova.gravados), 1)
+
+
+class TestLote(IngestorBase):
+    def testAFilaViraUmCommitPorLote(self):
+        conexao = ConexaoFalsa()
+        alvo = self.montar(conexao)
+        self.chegar(alvo, *({"n": n} for n in range(45)))
+        for _ in range(3):
+            alvo.processar(alvo.proximoLote())
+        self.assertEqual(conexao.commits, 3)
+        self.assertEqual([json.loads(r[3])["n"] for r in conexao.gravados], list(range(45)))
+        self.assertEqual(self.confirmadas, list(range(1, 46)))
+
+    def testLoteNaoPassaDoQueOBrokerEntregaSemConfirmacao(self):
+        alvo = self.montar(ConexaoFalsa())
+        self.chegar(alvo, *({} for _ in range(30)))
+        self.assertEqual(len(alvo.proximoLote()), 20)
+
+    def testSoConfirmaDepoisDoCommit(self):
+        conexao = ConexaoFalsa()
+        alvo = self.montar(conexao)
+        alvo.client.ack = lambda mid, qos: self.confirmadas.append((mid, conexao.commits))
+        self.receber(alvo, {"a": 1})
+        self.assertEqual(self.confirmadas, [(1, 1)])
+
+    def testUmaRecusadaNaoLevaAsOutras(self):
+        conexao = ConexaoFalsa(recusa="NaN")
+        alvo = self.montar(conexao)
+        self.chegar(alvo, {"n": 0}, b'{"n": NaN}', {"n": 2}, b"{", {"n": 4})
+        alvo.processar(alvo.proximoLote())
+        self.assertEqual([json.loads(r[3])["n"] for r in conexao.gravados], [0, 2, 4])
+        self.assertFalse(conexao.fechada)
+        # A inválida também: sem confirmação ela voltaria a cada conexão.
+        self.assertEqual(self.confirmadas, [1, 2, 3, 4, 5])
+
+    def testBancoForaPorMuitoTempoNaoDescarta(self):
+        fora = [ConexaoFalsa(erro=psycopg.OperationalError("caiu")) for _ in range(5)]
+        nova = ConexaoFalsa()
+        alvo = self.montar(*fora, nova)
+        self.chegar(alvo, {"n": 0}, {"n": 1})
+        alvo.processar(alvo.proximoLote())
+        self.assertEqual(len(nova.gravados), 2)
+        self.assertEqual(self.confirmadas, [1, 2])
+
+    def testNaoConfirmaNaConexaoErrada(self):
+        # O número é do broker, por conexão: numa sessão nova, o mesmo número
+        # pode ser de outra mensagem, ainda não gravada.
+        conexao = ConexaoFalsa()
+        alvo = self.montar(conexao)
+        alvo.client.subscribe = mock.Mock()
+        alvo.onConnect(alvo.client, None, None, 0, None)
+        self.chegar(alvo, {"n": 0})
+        alvo.onConnect(alvo.client, None, None, 0, None)
+        self.chegar(alvo, {"n": 1})
+        alvo.processar(alvo.proximoLote())
+        self.assertEqual(len(conexao.gravados), 2)
+        self.assertEqual(self.confirmadas, [2])
+
+
+class TestThread(unittest.TestCase):
+    def testThreadMortaDerrubaOProcesso(self):
+        codigo = (
+            "import main, threading\n"
+            "class Falso:\n"
+            "    def run(self):\n"
+            "        t = threading.Thread(target=lambda: 1 / 0); t.start(); t.join()\n"
+            "main.Ingestor = Falso\n"
+            "main.main()\n"
+        )
+        feito = subprocess.run(
+            [sys.executable, "-c", codigo], cwd=ingestor.__file__.rsplit("/", 1)[0],
+            capture_output=True, timeout=30,
+        )
+        self.assertEqual(feito.returncode, 1)
+        self.assertIn(b"ZeroDivisionError", feito.stderr)
 
 
 class TestSessao(IngestorBase):
