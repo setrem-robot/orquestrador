@@ -19,7 +19,7 @@ case "$acao" in
     is-enabled) cat "$UNITS/$unit" 2>/dev/null || { echo not-found; exit 4; } ;;
     enable|disable)
         echo "$*" >> "$REGISTRO"
-        [ -z "${FALHA:-}" ] || exit 1
+        [ "${FALHA:-}" != 1 ] && [ "${FALHA:-}" != "$unit" ] || exit 1
         echo "${acao}d" > "$UNITS/$unit" ;;
 esac
 """
@@ -170,7 +170,7 @@ class TestAjustarPi(unittest.TestCase):
     def testFalhaNoMeioParaEAindaDaParaDesfazer(self):
         self.rodar(codigo=1, FALHA="1")
         self.assertEqual(self.cmdline.read_text(), CMDLINE)
-        self.assertIn("pi-temp-log", (self.raiz / "estado" / "desfazer.sh").read_text())
+        self.assertIn("pi-temp-log", (self.raiz / "estado" / "feito").read_text())
 
     def testTemPermissaoDeExecucao(self):
         # No git, e não só no disco: é do git que o Pi recebe o arquivo.
@@ -181,6 +181,29 @@ class TestAjustarPi(unittest.TestCase):
                 capture_output=True, text=True, check=False,
             ).stdout
         self.assertTrue(modo.startswith("100755") if modo else os.access(SCRIPT, os.X_OK), modo)
+
+    def testDesfazerSegueDepoisDeUmaFalhaEDaParaTentarDeNovo(self):
+        self.rodar(BATERIA)
+        saida = self.rodar("--desfazer", codigo=1, FALHA="pi-temp-log.service")
+        # O resto voltou, e o aviso diz o que ficou.
+        self.assertEqual(self.cmdline.read_text(), CMDLINE)
+        self.assertNotIn("rtc_bbat_vchg", self.config.read_text())
+        self.assertEqual((self.units / ESPERA).read_text(), "enabled\n")
+        self.assertIn("NÃO voltou: unit pi-temp-log.service", saida)
+        self.assertEqual(
+            (self.raiz / "estado" / "feito").read_text(), "unit pi-temp-log.service --now\n")
+        self.rodar("--desfazer")
+        self.assertEqual((self.units / "pi-temp-log.service").read_text(), "enabled\n")
+        self.assertIn("nada a desfazer", self.rodar("--desfazer"))
+
+    def testDesfazerComecaPelosArquivosDeBoot(self):
+        self.rodar(BATERIA)
+        self.registro.write_text("")
+        (self.raiz / "bin" / "systemctl").write_text(
+            f'#!/bin/bash\ncat "{self.cmdline}" "{self.config}" >> "$REGISTRO"\n')
+        self.rodar("--desfazer")
+        self.assertNotIn("cgroup_enable", self.registro.read_text())
+        self.assertNotIn("rtc_bbat_vchg", self.registro.read_text())
 
 
 if __name__ == "__main__":

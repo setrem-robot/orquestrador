@@ -32,7 +32,7 @@ set -euo pipefail
 BOOT="${BOOT_DIR:-/boot/firmware}"
 ESTADO="${ESTADO_DIR:-/var/lib/ajustar-pi}"
 RC_LOCAL="${RC_LOCAL:-/etc/rc.local}"
-DESFAZER="$ESTADO/desfazer.sh"
+FEITO="$ESTADO/feito"  # o que foi mudado, uma linha por item
 CARGA="dtparam=rtc_bbat_vchg=3000000"
 
 # Quem espera a rede e foi conferido: todos sobem e se viram sem ela.
@@ -54,13 +54,36 @@ if ! $mostrar && [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
+cmdline="$BOOT/cmdline.txt"
+config="$BOOT/config.txt"
+
+voltar() {
+    case "$1" in
+        cmdline) sed -i -E 's/ cgroup_enable=memory( |$)/\1/' "$cmdline" ;;
+        bateria) sed -i "/^$CARGA\$/d" "$config" ;;
+        unit)    systemctl enable ${3:-} "$2" ;;
+    esac
+}
+
 if $desfazer; then
-    [ -f "$DESFAZER" ] || { echo "nada a desfazer"; exit 0; }
-    if $mostrar; then cat "$DESFAZER"; exit 0; fi
-    bash -e "$DESFAZER"
-    rm "$DESFAZER"
+    [ -s "$FEITO" ] || { echo "nada a desfazer"; exit 0; }
+    if $mostrar; then echo "voltaria:"; sort -u "$FEITO"; exit 0; fi
+    # Boot primeiro: é o que pode impedir o Pi de ligar. Uma falha não segura o
+    # resto, e só ela fica anotada para a próxima tentativa.
+    faltou=""
+    while read -r item; do
+        if voltar $item; then
+            echo "  [voltou] $item"
+        else
+            echo "  [NÃO voltou: $item]" >&2
+            faltou+="$item"$'\n'
+        fi
+    done < <(sort -u "$FEITO" | grep -v '^unit' || true; sort -u "$FEITO" | grep '^unit' || true)
     sync
-    echo "Desfeito. Reinicie o Pi para os arquivos de boot valerem."
+    printf '%s' "$faltou" > "$FEITO.novo"
+    mv "$FEITO.novo" "$FEITO"
+    echo "Reinicie o Pi para os arquivos de boot valerem."
+    [ -z "$faltou" ] || { echo "Parte não voltou (acima). Rode --desfazer de novo." >&2; exit 1; }
     exit 0
 fi
 
@@ -69,7 +92,7 @@ pulado() { echo "  [pulado]  $*"; }
 muda()   { if $mostrar; then echo "  [mudaria] $*"; else echo "  [mudando] $*"; fi; }
 
 # A volta é anotada ANTES da mudança: se algo parar no meio, ela já existe.
-anotar() { mkdir -p "$ESTADO"; echo "$1" >> "$DESFAZER"; }
+anotar() { mkdir -p "$ESTADO"; echo "$1" >> "$FEITO"; }
 
 desligar() {
     local unit="$1" situacao
@@ -82,11 +105,11 @@ desligar() {
     esac
     muda "desligar $unit"
     $mostrar && return
-    anotar "systemctl enable $2 $unit"
+    anotar "unit $unit${2:+ $2}"
     systemctl disable $2 "$unit"
 }
 
-# trocar <arquivo> <conteúdo novo> <comando que desfaz>
+# trocar <arquivo> <conteúdo novo> <item a anotar>
 trocar() {
     local arquivo="$1" copia
     copia="$arquivo.antes-ajuste-$(date +%Y%m%d-%H%M%S)"
@@ -120,7 +143,6 @@ else
 fi
 
 echo "3. Controle de memória do kernel"
-cmdline="$BOOT/cmdline.txt"
 if [ ! -f "$cmdline" ]; then
     pulado "$cmdline não existe"
 elif [ "$(grep -c . "$cmdline")" -ne 1 ] || ! grep -q 'root=' "$cmdline"; then
@@ -132,11 +154,10 @@ elif grep -qE '(^| )cgroup_enable=memory( |$)' "$cmdline"; then
 else
     muda "acrescentar cgroup_enable=memory ao $cmdline"
     $mostrar || trocar "$cmdline" "$(grep . "$cmdline" | sed 's/[[:space:]]*$//') cgroup_enable=memory" \
-        "sed -i 's/ cgroup_enable=memory\\( \\|\$\\)/\\1/' '$cmdline'"
+        cmdline
 fi
 
 echo "4. Carga da bateria do relógio"
-config="$BOOT/config.txt"
 if ! $bateria; then
     pulado "só com --bateria-recarregavel-ml2020; em bateria comum é perigoso"
 elif [ ! -f "$config" ]; then
@@ -149,7 +170,7 @@ else
     muda "acrescentar $CARGA ao $config (SÓ bateria recarregável ML-2020)"
     # [all]: sem ele, a linha herdaria o filtro da última seção do arquivo.
     $mostrar || trocar "$config" "$(cat "$config")"$'\n\n[all]\n'"$CARGA" \
-        "sed -i '/^$CARGA\$/d' '$config'"
+        bateria
 fi
 
 echo
